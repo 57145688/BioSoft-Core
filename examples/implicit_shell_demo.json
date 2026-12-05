@@ -1,0 +1,51 @@
+{
+  "nodes": [
+    {
+      "id": "field",
+      "op": "implicit",
+      "parameters": {
+        "spec": {
+          "op": "difference",
+          "a": {
+            "op": "sphere",
+            "center": [
+              0,
+              0,
+              0
+            ],
+            "radius": 20
+          },
+          "b": {
+            "op": "sphere",
+            "center": [
+              0,
+              0,
+              0
+            ],
+            "radius": 16
+          }
+        }
+      }
+    },
+    {
+      "id": "surface",
+      "op": "implicit_mesh",
+      "inputs": {
+        "field": "field"
+      },
+      "parameters": {
+        "lower_mm": [
+          -24,
+          -24,
+          -24
+        ],
+        "upper_mm": [
+          24,
+          24,
+          24
+        ],
+        "pitch_mm": 1
+      }
+    }
+  ]
+}
