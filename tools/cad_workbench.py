@@ -1,0 +1,158 @@
+"""Tk desktop candidate: shared scene, four real projections of computed Tet4 mesh."""
+import tkinter as tk
+from tkinter import ttk,filedialog,messagebox
+import json,sys,math
+from pathlib import Path
+CORE=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(CORE))
+from biosoft_scene import Scene
+from biosoft_tet_mesh import dot,cross,sub
+
+OPS={"tet_box","linear_material","tet_traction","tet_visual"}
+VIEWS=("Top","Perspective","Front","Right")
+
+def project(points,view,center,extent):
+    p=[sub(v,center) for v in points]
+    if view=="Top":return [(x,y) for x,y,z in p]
+    if view=="Front":return [(x,z) for x,y,z in p]
+    if view=="Right":return [(y,z) for x,y,z in p]
+    if view!="Perspective":raise ValueError("unknown view")
+    forward=(1/math.sqrt(3),-1/math.sqrt(3),1/math.sqrt(3))
+    right=(1/math.sqrt(2),1/math.sqrt(2),0)
+    up=cross(forward,right)
+    distance=3*max(extent,1e-9)
+    return [(dot(v,right)*distance/(distance-dot(v,forward)),dot(v,up)*distance/(distance-dot(v,forward))) for v in p]
+
+class Workbench:
+    def __init__(self,root):
+        self.root=root;root.title("BioSoft | CAD Workbench candidate");root.geometry("1260x820")
+        self.scene=Scene(graph=json.loads((CORE/"examples/tet_traction_demo.json").read_text()))
+        self.saved=self.scene.snapshot();self.maximized=None
+        bar=ttk.Frame(root);bar.pack(fill="x",padx=6,pady=5)
+        for title,fn in (("Open",self.open),("Save As",self.save),("Calculate",self.calculate),("Undo",lambda:self.command({"op":"undo"})),("Redo",lambda:self.command({"op":"redo"})),("Fit",self.redraw)):
+            ttk.Button(bar,text=title,command=fn).pack(side="left",padx=2)
+        self.pane=ttk.Panedwindow(root,orient="horizontal");self.pane.pack(fill="both",expand=True)
+        self.stage=ttk.Frame(self.pane);self.pane.add(self.stage,weight=4)
+        self.panel=ttk.Frame(self.pane,padding=8);self.pane.add(self.panel,weight=1)
+        self.views={}
+        for i,name in enumerate(VIEWS):
+            f=ttk.Frame(self.stage);f.grid(row=i//2,column=i%2,sticky="nsew",padx=1,pady=1)
+            title=ttk.Label(f,text=name+"  ·  double-click to maximize");title.pack(fill="x")
+            title.bind("<Double-1>",lambda e,n=name:self.maximize(n))
+            c=tk.Canvas(f,bg="#c7cbd1",highlightthickness=0);c.pack(fill="both",expand=True)
+            c.bind("<Configure>",lambda e:self.redraw())
+            c.bind("<Button-1>",lambda e,c=c:self.pick(c))
+            self.views[name]=(f,c)
+        for i in range(2):self.stage.rowconfigure(i,weight=1);self.stage.columnconfigure(i,weight=1)
+        ttk.Label(self.panel,text="Objects / layers").pack(anchor="w")
+        self.tree=ttk.Treeview(self.panel,columns=("layer","state"),show="tree headings",height=12)
+        self.tree.heading("#0",text="Object");self.tree.heading("layer",text="Layer");self.tree.heading("state",text="State")
+        self.tree.column("#0",width=130);self.tree.column("layer",width=90);self.tree.column("state",width=75)
+        self.tree.pack(fill="both",expand=True)
+        self.tree.bind("<<TreeviewSelect>>",self.choose)
+        ttk.Label(self.panel,text="Properties / JSON").pack(anchor="w")
+        self.properties=tk.Text(self.panel,height=10,width=30,wrap="word",state="disabled");self.properties.pack(fill="both",expand=True)
+        self.log=tk.Text(root,height=5,state="disabled",bg="#edf0f4");self.log.pack(fill="x")
+        row=ttk.Frame(root);row.pack(fill="x",padx=6,pady=4)
+        ttk.Label(row,text="Command:").pack(side="left")
+        self.entry=ttk.Entry(row);self.entry.pack(side="left",fill="x",expand=True);self.entry.bind("<Return>",self.enter)
+        self.entry.bind("<Escape>",lambda e:self.entry.delete(0,"end"))
+        ttk.Button(row,text="Execute",command=self.enter).pack(side="left")
+        ttk.Label(root,text="mm | Local | Tet4 wireframe candidate | No manufacturing release").pack(anchor="w",padx=6)
+        root.protocol("WM_DELETE_WINDOW",self.close)
+        self.calculate()
+    def message(self,s):
+        self.log.configure(state="normal");self.log.insert("end",str(s)+"\n");self.log.see("end");self.log.configure(state="disabled")
+    def command(self,c):
+        try:self.scene.apply(c);self.message(json.dumps(c,ensure_ascii=False));self.refresh()
+        except Exception as e:self.message("ERROR: "+str(e))
+    def enter(self,event=None):
+        s=self.entry.get().strip()
+        try:
+            if s.lower()=="calculate":self.calculate()
+            else:self.command({"op":s.lower()} if s.lower() in ("undo","redo") else json.loads(s))
+        except Exception as e:self.message("ERROR: "+str(e))
+        self.entry.delete(0,"end")
+    def calculate(self):
+        try:self.scene.calculate(OPS);self.message("Calculation completed.")
+        except Exception as e:self.message("ERROR: "+str(e))
+        self.refresh()
+    def refresh(self):
+        d=self.scene.snapshot();sel=self.scene.selection
+        self.tree.delete(*self.tree.get_children())
+        for n in d["graph"]["nodes"]:
+            k=n["id"];layer=d["objects"][k]["layer"];state=d["layers"][layer]
+            label="hidden" if not state["visible"] else "locked" if state["locked"] else "stale" if k in self.scene.stale else "ready"
+            self.tree.insert("","end",iid=k,text=k,values=(layer,label))
+        if sel:self.tree.selection_set(sel)
+        self.show_properties();self.redraw()
+    def show_properties(self):
+        d=self.scene.snapshot();n=next((n for n in d["graph"]["nodes"] if n["id"]==self.scene.selection),None)
+        self.properties.configure(state="normal");self.properties.delete("1.0","end")
+        if n:self.properties.insert("end",json.dumps(n,indent=2,ensure_ascii=False))
+        self.properties.configure(state="disabled")
+    def choose(self,event=None):
+        sel=self.tree.selection()
+        if not sel:return
+        try:self.scene.select(sel[0]);self.show_properties();self.redraw()
+        except ValueError:self.tree.selection_remove(sel[0])
+    def pick(self,c):
+        tags=c.gettags("current");key=next((v[4:] for v in tags if v.startswith("obj:")),None)
+        self.scene.select(key);self.refresh()
+    def maximize(self,name):
+        self.maximized=None if self.maximized==name else name
+        for i,(n,(f,c)) in enumerate(self.views.items()):
+            f.grid_forget()
+            if self.maximized is None:f.grid(row=i//2,column=i%2,sticky="nsew",padx=1,pady=1)
+            elif n==name:f.grid(row=0,column=0,rowspan=2,columnspan=2,sticky="nsew")
+        self.redraw()
+    def redraw(self):
+        if not hasattr(self,"tree"):return
+        objects=[]
+        for k,v in self.scene.results().items():
+            if not self.scene.visible(k) or not isinstance(v,dict):continue
+            if v.get("representation")=="tet4":objects.append((k,v["nodes_mm"],v["elements"]))
+            elif "display_nodes_mm" in v and "elements" in v:objects.append((k,v["display_nodes_mm"],v["elements"]))
+        allpts=[p for _,points,_ in objects for p in points]
+        if allpts:
+            lo=[min(p[i] for p in allpts) for i in range(3)];hi=[max(p[i] for p in allpts) for i in range(3)]
+            center=[(a+b)/2 for a,b in zip(lo,hi)];extent=math.dist(lo,hi)
+        else:center=[0,0,0];extent=1
+        for name,(f,c) in self.views.items():
+            c.delete("all");w=c.winfo_width();h=c.winfo_height()
+            if w<10 or h<10:continue
+            for x in range(0,w,25):c.create_line(x,0,x,h,fill="#b4bac2")
+            for y in range(0,h,25):c.create_line(0,y,w,y,fill="#b4bac2")
+            scale=.8*min(w,h)/max(extent,1e-9)
+            for k,points,cells in objects:
+                xy=[(w/2+x*scale,h/2-y*scale) for x,y in project(points,name,center,extent)]
+                edges={tuple(sorted((a,b))) for t in cells for i,a in enumerate(t) for b in t[i+1:]}
+                for a,b in edges:c.create_line(*xy[a],*xy[b],fill="#db8b21" if k==self.scene.selection else "#39596e",width=2 if k==self.scene.selection else 1,tags=("obj:"+k,))
+            if not objects:c.create_text(w/2,h/2,text="No current visible mesh; Calculate",fill="#44515d")
+    def confirm(self):
+        return self.scene.snapshot()==self.saved or messagebox.askyesno("Unsaved scene","Discard unsaved scene changes?")
+    def close(self):
+        if self.confirm():self.root.destroy()
+    def open(self):
+        if not self.confirm():return
+        path=filedialog.askopenfilename(filetypes=[("Scene or graph JSON","*.json")])
+        if not path:return
+        try:
+            p=Path(path)
+            if p.stat().st_size>2_000_000:raise ValueError("document too large")
+            d=json.loads(p.read_text(encoding="utf-8"))
+            candidate=Scene(document=d) if d.get("schema")=="biosoft.scene/1" else Scene(graph=d)
+            candidate.calculate(OPS)
+            self.scene=candidate;self.saved=candidate.snapshot();self.refresh()
+        except Exception as e:self.message("ERROR: "+str(e))
+    def save(self):
+        path=filedialog.asksaveasfilename(defaultextension=".json")
+        if not path:return
+        try:
+            data=self.scene.snapshot()
+            with open(path,"x",encoding="utf-8") as f:json.dump(data,f,indent=2,allow_nan=False)
+            self.saved=data;self.message("Saved "+path)
+        except Exception as e:self.message("ERROR: "+str(e))
+
+if __name__=="__main__":
+    root=tk.Tk();Workbench(root);root.mainloop()
