@@ -7,6 +7,7 @@ on:
       - 'biosoft_qt_commands.py'
       - 'tools/step_fea_cli.py'
       - 'biosoft_cad_fea.py'
+      - 'biosoft_stress.py'
       - 'biosoft_qt_upstream.py'
       - 'biosoft_exchange.py'
       - 'research/upstreams.lock.json'
