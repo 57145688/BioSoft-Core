@@ -22,6 +22,18 @@ def main():
     assert win.mesh.n_cells>0
     win.load_result(data/"coupon.vtk");app.processEvents();win.plot.screenshot(str(out/"displacement.png"))
     assert "Displacement (mm)" in win.mesh.point_data
+    exchange=win.convert_current_mesh();app.processEvents()
+    assert exchange["status"]=="PASS" and win.source.suffix==".vtu"
+    assert win.mesh.n_points==125 and win.mesh.n_cells==384
+    from biosoft_qt_upstream import catalog,NurbsDialog
+    assert len(catalog())==10 and sum(bool(r["command"]) for r in catalog())==2
+    assert {"NurbsCurve","MeshExchange","Upstreams","AIResults","Source_sfepy","Source_softrobots","Source_febio"}<=set(win.actions)
+    dialog=NurbsDialog(win);dialog.show();app.processEvents()
+    assert dialog.result and len(dialog.result["points"])==101
+    import math
+    assert max(abs(math.hypot(x,y)-30) for x,y,z in dialog.result["points"])<1e-8
+    dialog.grab().save(str(out/"nurbs_curve_workbench.png"));dialog.accept();app.processEvents()
+    print("UPSTREAM WORKFLOW NURBS / VTK VTU / TEN CATALOG ENTRIES PASS")
     from biosoft_qt_graph import to_document
     doc=json.loads((ROOT/"examples/design_graph_demo.json").read_text(encoding="utf-8"))
     win.show_graph(doc);app.processEvents()
@@ -71,6 +83,11 @@ def main():
     assert abs(rotated["brep_volume_mm3"]-6000)<1e-6
     print("STEP MOVE ROTATE BOOLEAN PASS")
     win.grab().save(str(out/"rhino_style_workbench.png"))
+    tools_menu=next(a.menu() for a in win.menuBar().actions() if a.text()=="工具")
+    flow=next(a.menu() for a in tools_menu.actions() if a.text()=="工程工作流程")
+    assert len(flow.actions())==5
+    tools_menu.popup(win.mapToGlobal(QtCore.QPoint(480,35)));app.processEvents()
+    win.grab().save(str(out/"workflow_menu.png"));tools_menu.hide()
     print("COMMAND MENU AND BREP PRIMITIVE PASS",len(win.actions))
     win.close()
     print("QT VTK / NODE CANVAS / RHINO MESH ROUNDTRIP PASS",json.dumps(report))
