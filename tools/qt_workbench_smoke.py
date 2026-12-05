@@ -83,8 +83,8 @@ def main():
     assert abs(rotated["brep_volume_mm3"]-6000)<1e-6
     print("STEP MOVE ROTATE BOOLEAN PASS")
     win.grab().save(str(out/"rhino_style_workbench.png"))
-    tools_menu=next(a.menu() for a in win.menuBar().actions() if a.text()=="工具")
-    flow=next(a.menu() for a in tools_menu.actions() if a.text()=="工程工作流程")
+    tools_menu=win.workflow_menus["工具"]
+    flow=win.workflow_menu
     assert len(flow.actions())==7
     tools_menu.popup(win.mapToGlobal(QtCore.QPoint(480,35)));app.processEvents()
     win.grab().save(str(out/"workflow_menu.png"));tools_menu.hide()
