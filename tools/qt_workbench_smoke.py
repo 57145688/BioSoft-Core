@@ -1,8 +1,8 @@
 """Real Qt/VTK render, model exchange, and upstream node canvas smoke."""
-import sys,json,subprocess
+import sys,json,subprocess,time
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1];sys.path.insert(0,str(ROOT))
-from PySide6 import QtWidgets
+from PySide6 import QtCore,QtWidgets
 from biosoft_qt_workbench import Workbench
 from biosoft_rhino_exchange import export_glb_3dm
 from biosoft_geometry import export_model
@@ -16,7 +16,7 @@ def main():
     report=export_glb_3dm(data/"box.glb",out/"box.3dm")
     assert report["status"]=="PASS"
     app=QtWidgets.QApplication([])
-    win=Workbench("BioSoft Professional",ROOT,{})
+    win=Workbench("BioSoft Professional",data,{})
     win.show();app.processEvents()
     win.load_result(data/"box.glb");app.processEvents();win.plot.screenshot(str(out/"geometry.png"))
     assert win.mesh.n_cells>0
@@ -42,6 +42,26 @@ def main():
     win.grab().save(str(out/"graph_generated_geometry.png"))
     print("NODE GRAPH EDIT TO CAD PASS",body["brep_volume_mm3"])
     win.grab().save(str(out/"workbench.png"))
+    assert len(win.menuBar().actions())==15
+    assert {"Box","Sphere","Graph","SectionZ","FourViews"}<=set(win.actions)
+    win.command.setText("Wireframe");win.dispatch_command();assert win.mode.currentText()=="Wireframe"
+    win.command.setText("Shaded");win.dispatch_command();assert win.mode.currentText()=="Surface"
+    win.four_views();app.processEvents()
+    assert win.four_window.plot.shape==(2,2)
+    win.four_window.plot.screenshot(str(out/"four_views.png"))
+    win.four_window.close();win.four_window=None;app.processEvents()
+    print("FOUR VIEW SNAPSHOT PASS")
+    win.create_primitive("box",[10,20,30])
+    deadline=time.monotonic()+90
+    while win.proc.state()!=QtCore.QProcess.ProcessState.NotRunning and time.monotonic()<deadline:
+        app.processEvents();time.sleep(.05)
+    app.processEvents()
+    assert win.source.name=="box.glb",win.log.toPlainText()
+    result=json.loads(win.source.with_suffix(".json").read_text())
+    assert abs(result["brep_volume_mm3"]-6000)<1e-6
+    assert all(abs(a-b)<1e-4 for a,b in zip(sorted(win.model_statistics()["size_mm"]),[10,20,30]))
+    win.grab().save(str(out/"rhino_style_workbench.png"))
+    print("COMMAND MENU AND BREP PRIMITIVE PASS",len(win.actions))
     win.close()
     print("QT VTK / NODE CANVAS / RHINO MESH ROUNDTRIP PASS",json.dumps(report))
 if __name__=="__main__":main()
