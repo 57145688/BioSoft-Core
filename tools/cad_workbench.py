@@ -9,8 +9,9 @@ from biosoft_scene import Scene
 from biosoft_view_projection import project,new_camera,navigate
 from biosoft_construction import WORLD,to_world,command_from_text,nearest_snap
 from node_editor import NodeEditor
+from recipe_lab import RecipeLab
 
-OPS={"tet_box","linear_material","tet_traction","tet_visual","outline","skeleton","body","mold","material_fit","implicit","implicit_mesh","polyline"}
+OPS={"tet_box","linear_material","tet_traction","tet_visual","outline","skeleton","body","mold","material_fit","implicit","implicit_mesh","polyline","silicone_recipe","composite_recipe","recipe_fit"}
 VIEWS=("Top","Perspective","Front","Right")
 
 
@@ -21,7 +22,7 @@ class Workbench:
         self.saved=self.scene.snapshot();self.maximized=None
         self.cameras={n:new_camera() for n in VIEWS};self.drag=None;self.geometry=[];self.snap=None;self.projectors={}
         bar=ttk.Frame(root);bar.pack(fill="x",padx=6,pady=5)
-        for title,fn in (("Open",self.open),("Save As",self.save),("Calculate",self.calculate),("Undo",lambda:self.command({"op":"undo"})),("Redo",lambda:self.command({"op":"redo"})),("Fit",self.fit),("Nodes",self.open_nodes)):
+        for title,fn in (("Open",self.open),("Save As",self.save),("Calculate",self.calculate),("Undo",lambda:self.command({"op":"undo"})),("Redo",lambda:self.command({"op":"redo"})),("Fit",self.fit),("Nodes",self.open_nodes),("Recipes",self.open_recipes)):
             ttk.Button(bar,text=title,command=fn).pack(side="left",padx=2)
         self.snap_mode=tk.StringVar(value="endpoint")
         ttk.Label(bar,text="Shift+click snap:").pack(side="left",padx=(8,2))
@@ -123,6 +124,17 @@ class Workbench:
         else:self.status.set("No snap within 12 px")
         self.redraw()
         return "break"
+    def open_recipes(self):
+        current=self.scene
+        def insert_node(op,parameters):
+            if current is not self.scene:raise ValueError("workbench document changed")
+            graph=current.snapshot()["graph"]
+            from biosoft_graph_document import new_node
+            node=new_node(graph,op);node["parameters"]=parameters
+            current.apply({"op":"node_add","node":node},allowed_ops=OPS)
+            self.message("Recipe node added. Calculate to update.")
+            self.refresh()
+        RecipeLab(self.root,on_insert=insert_node)
     def open_nodes(self):
         current=self.scene
         base=current.snapshot()["graph"]
