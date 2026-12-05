@@ -93,6 +93,26 @@ def main():
     assert fea["status"]=="PASS" and fea["tetrahedra"]>0
     win.grab().save(str(out/"step_fea_workbench.png"))
     print("MENU STEP FEA AND AUTO RESULT PASS",fea["nodes"],fea["tetrahedra"])
+    assert "von_mises_pa" in win.mesh.cell_data
+    win.mode.setCurrentText("Von Mises");app.processEvents()
+    win.grab().save(str(out/"stress_workbench.png"))
+    converted=win.convert_current_mesh();assert "von_mises_pa" in converted["cell_fields"]
+    assert "von_mises_pa" in win.mesh.cell_data
+    win.load_result(src.with_suffix(".glb"));app.processEvents()
+    win.launch_step_fea(src,3,100000,0,.05,"z","z")
+    deadline=time.monotonic()+90
+    while (win.proc.state()!=QtCore.QProcess.ProcessState.NotRunning or win.auto_result is not None) and time.monotonic()<deadline:
+        app.processEvents();time.sleep(.05)
+    app.processEvents()
+    assert win.source.name=="displacement.vtk",win.log.toPlainText()
+    axial=json.loads((win.source.parent/"fea_report.json").read_text())
+    import numpy as np
+    expected=100000*.05/30
+    assert axial["fixed_axis"]=="z" and axial["displacement_axis"]=="z"
+    assert abs(axial["tip_reaction_n"]-expected*200e-6)<1e-8
+    assert np.allclose(win.mesh.cell_data["von_mises_pa"],expected,rtol=1e-7,atol=1e-5)
+    assert abs(axial["root_reaction_n"]+axial["tip_reaction_n"])<1e-8
+    print("AXIAL ANALYTIC STRESS AND GLOBAL REACTION PASS",expected,axial["tip_reaction_n"])
     win.load_result(src.with_suffix(".glb"));app.processEvents()
     win.grab().save(str(out/"rhino_style_workbench.png"))
     tools_menu=win.workflow_menus["工具"]
