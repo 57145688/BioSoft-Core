@@ -26,8 +26,8 @@ def main():
     assert exchange["status"]=="PASS" and win.source.suffix==".vtu"
     assert win.mesh.n_points==125 and win.mesh.n_cells==384
     from biosoft_qt_upstream import catalog,NurbsDialog
-    assert len(catalog())==10 and sum(bool(r["command"]) for r in catalog())==2
-    assert {"NurbsCurve","MeshExchange","Upstreams","AIResults","Source_sfepy","Source_softrobots","Source_febio"}<=set(win.actions)
+    assert len(catalog())==10 and sum(bool(r["command"]) for r in catalog())==3
+    assert {"NurbsCurve","MeshExchange","SfePyBenchmark","Upstreams","AIResults","Source_sfepy","Source_softrobots","Source_febio"}<=set(win.actions)
     dialog=NurbsDialog(win);dialog.show();app.processEvents()
     assert dialog.result and len(dialog.result["points"])==101
     import math
@@ -85,7 +85,7 @@ def main():
     win.grab().save(str(out/"rhino_style_workbench.png"))
     tools_menu=next(a.menu() for a in win.menuBar().actions() if a.text()=="工具")
     flow=next(a.menu() for a in tools_menu.actions() if a.text()=="工程工作流程")
-    assert len(flow.actions())==5
+    assert len(flow.actions())==7
     tools_menu.popup(win.mapToGlobal(QtCore.QPoint(480,35)));app.processEvents()
     win.grab().save(str(out/"workflow_menu.png"));tools_menu.hide()
     print("COMMAND MENU AND BREP PRIMITIVE PASS",len(win.actions))
