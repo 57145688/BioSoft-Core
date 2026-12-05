@@ -36,6 +36,8 @@ class CommandMixin:
             ("Run","执行当前专业任务",self.run,"F5"),
             ("Graph","参数化节点设计",self.open_graph,None),
             ("Results","成果浏览器",self.browse_results,None),
+            ("AIReview","AI提案审查与批准",self.review_ai_proposal,None),
+            ("AIHelp","AI / MCP 本地连接说明",self.ai_help,None),
             ("Help","命令帮助",self.command_help,"F1"),
             ("About","关于",lambda:QtWidgets.QMessageBox.information(self,"BioSoft","Rhino-inspired research workbench | OCCT / Qt / VTK / NodeGraphQt. Not production qualified."),None),
         ):add(key,label,fn,shortcut)
@@ -57,7 +59,7 @@ class CommandMixin:
             ("网格",["Mesh","Points"]),
             ("标注",["Bounds"]),("变换",["Move","Rotate"]),
             ("分析",["Bounds","SectionX","SectionY","SectionZ","Displacement","ResetDeform"]),
-            ("制造",[]),("求解",["Run"]),("工具",["Graph","Results","Help"]),
+            ("制造",[]),("求解",["Run"]),("工具",["Graph","Results","AIReview","AIHelp","Help"]),
             ("窗口",[]),("帮助",["Help","About"])]
         self.menuBar().clear()
         menus={}
@@ -188,3 +190,25 @@ class CommandMixin:
         self.auto_result=out/(op+".glb")
         self.log.clear();self.proc.setWorkingDirectory(str(core));self.proc.start(sys.executable,args)
         self.statusBar().showMessage("Editing verified STEP: "+op)
+
+    def ai_help(self):
+        QtWidgets.QMessageBox.information(self,"BioSoft AI / MCP","Use a separate, operator-configured local MCP host.\nWorkspace: "+str(self.base/"agent_jobs")+"\nServer: tools/biosoft_agent_mcp.py --workspace <workspace>\nAI proposes; local operator reviews exact graph and approves; AI executes once.\nNo unrestricted shell access or device control. See docs/AI_DESIGN_AGENT.md.")
+    def review_ai_proposal(self):
+        from biosoft_agent_jobs import JobStore,digest
+        try:
+            store=JobStore(self.base/"agent_jobs")
+            key,ok=QtWidgets.QInputDialog.getText(self,"AI proposal","Proposal ID (32 hexadecimal characters)")
+            if not ok:return
+            doc=store.inspect(key);sha=digest(doc)
+            dialog=QtWidgets.QDialog(self);dialog.setWindowTitle("Review AI candidate — local approval");dialog.resize(800,650)
+            layout=QtWidgets.QVBoxLayout(dialog)
+            layout.addWidget(QtWidgets.QLabel("Review the full graph. Approval authorizes one research computation, not manufacturing release."))
+            view=QtWidgets.QPlainTextEdit();view.setReadOnly(True);view.setPlainText(json.dumps(doc,ensure_ascii=False,indent=2));layout.addWidget(view)
+            layout.addWidget(QtWidgets.QLabel("SHA256: "+sha))
+            check=QtWidgets.QCheckBox("I reviewed this exact proposal and authorize one local calculation.");layout.addWidget(check)
+            buttons=QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Ok|QtWidgets.QDialogButtonBox.StandardButton.Cancel)
+            approve=buttons.button(QtWidgets.QDialogButtonBox.StandardButton.Ok);approve.setText("Approve exact proposal");approve.setEnabled(False)
+            check.toggled.connect(approve.setEnabled);buttons.accepted.connect(dialog.accept);buttons.rejected.connect(dialog.reject);layout.addWidget(buttons)
+            if dialog.exec()==QtWidgets.QDialog.DialogCode.Accepted and check.isChecked():
+                store.approve_local(key,sha);self.statusBar().showMessage("Local approval recorded: "+key)
+        except Exception as e:QtWidgets.QMessageBox.warning(self,"AI proposal",str(e))
