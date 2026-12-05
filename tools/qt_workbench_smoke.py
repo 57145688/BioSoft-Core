@@ -60,6 +60,16 @@ def main():
     result=json.loads(win.source.with_suffix(".json").read_text())
     assert abs(result["brep_volume_mm3"]-6000)<1e-6
     assert all(abs(a-b)<1e-4 for a,b in zip(sorted(win.model_statistics()["size_mm"]),[10,20,30]))
+    from biosoft_cad_edit import edit
+    src=win.source.with_suffix(".step")
+    translated=edit("move",src,data/"translated",[5,0,0])
+    assert abs(translated["brep_volume_mm3"]-6000)<1e-6
+    for op,volume in (("union",9000),("difference",3000),("intersection",3000)):
+        result=edit(op,src,data/op,other=data/"translated/move.step")
+        assert abs(result["brep_volume_mm3"]-volume)<1e-5
+    rotated=edit("rotate",src,data/"rotated",[0,0,90])
+    assert abs(rotated["brep_volume_mm3"]-6000)<1e-6
+    print("STEP MOVE ROTATE BOOLEAN PASS")
     win.grab().save(str(out/"rhino_style_workbench.png"))
     print("COMMAND MENU AND BREP PRIMITIVE PASS",len(win.actions))
     win.close()
