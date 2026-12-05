@@ -174,6 +174,7 @@ class Workbench(QtWidgets.QMainWindow,CommandMixin):
         if self.proc.state()!=QtCore.QProcess.ProcessState.NotRunning:event.ignore();return
         if getattr(self,"four_window",None) is not None:self.four_window.close()
         if getattr(self,"nonlinear_window",None) is not None and self.nonlinear_window.isVisible():self.nonlinear_window.close()
+        if getattr(self,"demold_window",None) is not None and self.demold_window.isVisible():self.demold_window.close()
         self.plot.close();super().closeEvent(event)
 
 class FourViews(QtWidgets.QDialog):
