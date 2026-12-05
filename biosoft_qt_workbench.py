@@ -16,7 +16,7 @@ class Workbench(QtWidgets.QMainWindow):
         self.setStyleSheet("QMainWindow,QWidget{background:#f0f3f6;color:#243649} QToolBar{background:#dfe7ee;border:0;padding:5px} QMenuBar{background:#dfe7ee} QDockWidget::title{background:#d9e3eb;padding:7px} QPushButton,QComboBox,QDoubleSpinBox{background:white;border:1px solid #a4b5c3;padding:6px} QTreeWidget,QPlainTextEdit{background:white;border:1px solid #c9d3db} QStatusBar{background:#dfe7ee}")
         center=QtWidgets.QWidget();layout=QtWidgets.QVBoxLayout(center);layout.setContentsMargins(4,4,4,4)
         self.plot=QtInteractor(center,auto_update=False);layout.addWidget(self.plot.interactor);self.setCentralWidget(center)
-        self.plot.set_background("#e7edf2");self.plot.add_axes()
+        self.plot.set_background("#e7edf2");self.plot.add_axes();self.plot.enable_parallel_projection()
         toolbar=self.addToolBar("Model / View");toolbar.setMovable(False)
         for label,fn in (("Open result",self.open_result),("Run task",self.run),("Fit",self.fit),("Perspective",self.iso),("Top",self.top),("Front",self.front),("Right",self.right),("Export 3DM",self.export_3dm)):
             toolbar.addAction(label,fn)
@@ -37,7 +37,7 @@ class Workbench(QtWidgets.QMainWindow):
         self.dock("Calculation messages",self.log,QtCore.Qt.DockWidgetArea.BottomDockWidgetArea)
         self.proc=QtCore.QProcess(self);self.proc.setProcessChannelMode(QtCore.QProcess.ProcessChannelMode.MergedChannels);self.proc.readyReadStandardOutput.connect(self.read_log);self.proc.finished.connect(self.finished);self.proc.errorOccurred.connect(self.process_error)
         self.statusBar().showMessage("LOCAL | SI result data | Research only")
-        for name,items in (("File",[("Open result",self.open_result),("Export Rhino 3DM mesh",self.export_3dm),("Exit",self.close)]),("View",[("Fit",self.fit),("Perspective",self.iso),("Top",self.top),("Front",self.front),("Right",self.right)]),("Compute",[("Run selected task",self.run)]),("Design",[("Node graph research canvas",self.open_graph)])):
+        for name,items in (("File",[("Open result",self.open_result),("Export Rhino 3DM mesh",self.export_3dm),("Exit",self.close)]),("View",[("Fit",self.fit),("Perspective",self.iso),("Top",self.top),("Front",self.front),("Right",self.right)]),("Compute",[("Run selected task",self.run)]),("Design",[("Parametric node graph",self.open_graph)])):
             menu=self.menuBar().addMenu(name)
             for label,fn in items:menu.addAction(label,fn)
     def dock(self,title,widget,area):
@@ -91,10 +91,10 @@ class Workbench(QtWidgets.QMainWindow):
         self.plot.add_text(f"{self.source.name} | SI coordinates | deformation x{self.scale.value():g}" if has_u else f"{self.source.name} | mesh preview | m",position="upper_left",font_size=10,color="#243649")
         self.plot.render()
     def fit(self):self.plot.reset_camera();self.plot.render()
-    def iso(self):self.plot.view_isometric();self.plot.render()
-    def top(self):self.plot.view_xy();self.plot.render()
-    def front(self):self.plot.view_xz();self.plot.render()
-    def right(self):self.plot.view_yz();self.plot.render()
+    def iso(self):self.plot.disable_parallel_projection();self.plot.view_isometric();self.plot.render()
+    def top(self):self.plot.enable_parallel_projection();self.plot.view_xy();self.plot.render()
+    def front(self):self.plot.enable_parallel_projection();self.plot.view_xz();self.plot.render()
+    def right(self):self.plot.enable_parallel_projection();self.plot.view_yz();self.plot.render()
     def export_3dm(self):
         if self.source is None or self.source.suffix.lower()!=".glb":QtWidgets.QMessageBox.information(self,"Export","Open a verified GLB first.");return
         p,_=QtWidgets.QFileDialog.getSaveFileName(self,"Export mesh",str(self.source.with_suffix(".3dm")),"Rhino mesh (*.3dm)")
@@ -104,23 +104,32 @@ class Workbench(QtWidgets.QMainWindow):
                 self.log.appendPlainText(json.dumps(export_glb_3dm(self.source,p)))
             except Exception as e:QtWidgets.QMessageBox.warning(self,"Export",str(e))
     def open_graph(self):
-        from NodeGraphQt import NodeGraph,BaseNode
-        class Source(BaseNode):
-            __identifier__="biosoft.preview"
-            NODE_NAME="Outline"
-            def __init__(self):
-                super().__init__();self.add_output("outline")
-        class Body(BaseNode):
-            __identifier__="biosoft.preview"
-            NODE_NAME="Body"
-            def __init__(self):
-                super().__init__();self.add_input("outline");self.add_output("body")
-        self.graph=NodeGraph();self.graph.register_nodes([Source,Body])
-        a=self.graph.create_node("biosoft.preview.Source",pos=[-180,0])
-        b=self.graph.create_node("biosoft.preview.Body",pos=[80,0])
-        a.output(0).connect_to(b.input(0))
-        self.graph_window=QtWidgets.QDialog(self);self.graph_window.setWindowTitle("NodeGraphQt research canvas — not connected to design execution");self.graph_window.resize(800,500)
-        layout=QtWidgets.QVBoxLayout(self.graph_window);layout.addWidget(self.graph.widget);self.graph_window.show()
+        from biosoft_qt_graph import GraphDialog
+        core=Path(__file__).resolve().parent
+        path,_=QtWidgets.QFileDialog.getOpenFileName(self,"Open design graph (cancel for demo)",str(self.base),"Design graph (*.json)")
+        p=Path(path) if path else core/"examples/design_graph_demo.json"
+        try:
+            if p.stat().st_size>2_000_000:raise ValueError("graph size limit")
+            self.show_graph(json.loads(p.read_text(encoding="utf-8")))
+        except Exception as e:QtWidgets.QMessageBox.warning(self,"Graph",str(e))
+    def show_graph(self,doc):
+        from biosoft_qt_graph import GraphDialog
+        self.graph_window=GraphDialog(self,doc,self.execute_graph)
+        self.graph=self.graph_window.graph
+        self.graph_window.show()
+    def execute_graph(self,path):
+        import datetime
+        from biosoft_graph_document import validate_graph
+        if self.proc.state()!=QtCore.QProcess.ProcessState.NotRunning or self.pending:
+            QtWidgets.QMessageBox.information(self,"Compute","A calculation is already running.");return
+        core=Path(__file__).resolve().parent
+        p=Path(path).resolve(strict=True)
+        validate_graph(json.loads(p.read_text(encoding="utf-8")))
+        out=self.base/"outputs"/"graphs"/datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        self.log.clear();self.log.appendPlainText("Graph result: "+str(out))
+        self.proc.setWorkingDirectory(str(core))
+        self.proc.start(sys.executable,["-u",str(core/"tools/design_cli.py"),str(p),"--output",str(out)])
+        self.statusBar().showMessage("Computing validated graph")
     def run(self):
         if self.current is None or self.proc.state()!=QtCore.QProcess.ProcessState.NotRunning or self.pending:return
         self.pending=list(self.tasks[self.current]["steps"]);self.log.clear();self.next_step()
