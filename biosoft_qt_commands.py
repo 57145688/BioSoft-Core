@@ -3,7 +3,9 @@ import datetime,json,sys
 from pathlib import Path
 from PySide6 import QtCore,QtGui,QtWidgets
 
-class CommandMixin:
+from biosoft_qt_upstream import UpstreamMixin, catalog
+
+class CommandMixin(UpstreamMixin):
     def install_commands(self):
         self.actions={}
         # A single registry powers the menus, toolbars and command line.
@@ -36,6 +38,10 @@ class CommandMixin:
             ("Run","执行当前专业任务",self.run,"F5"),
             ("Graph","参数化节点设计",self.open_graph,None),
             ("Results","成果浏览器",self.browse_results,None),
+            ("NurbsCurve","NURBS 曲线参数与预览",self.nurbs_curve,None),
+            ("MeshExchange","VTK → VTU 网格转换",self.mesh_exchange,None),
+            ("Upstreams","开源组件与流程",self.upstream_catalog,None),
+            ("AIResults","已批准的 AI 计算成果",self.approved_results,None),
             ("AIReview","AI提案审查与批准",self.review_ai_proposal,None),
             ("AIHelp","AI / MCP 本地连接说明",self.ai_help,None),
             ("Help","命令帮助",self.command_help,"F1"),
@@ -54,12 +60,12 @@ class CommandMixin:
             ("文件",["Open","Reload","Clear","Export3DM","ExportImage","Exit"]),
             ("编辑",["CopyReport"]),
             ("视图",["Fit","Perspective","Top","Front","Right","FourViews","Shaded","Wireframe","Points"]),
-            ("曲线",["Graph"]),("曲面",[]),
+            ("曲线",["NurbsCurve","Graph"]),("曲面",[]),
             ("实体",["Box","Cylinder","Sphere","Cone","BooleanUnion","BooleanDifference","BooleanIntersection","Graph"]),
-            ("网格",["Mesh","Points"]),
+            ("网格",["Mesh","Points","MeshExchange"]),
             ("标注",["Bounds"]),("变换",["Move","Rotate"]),
             ("分析",["Bounds","SectionX","SectionY","SectionZ","Displacement","ResetDeform"]),
-            ("制造",[]),("求解",["Run"]),("工具",["Graph","Results","AIReview","AIHelp","Help"]),
+            ("制造",[]),("求解",["Run"]),("工具",["Graph","Results","AIReview","AIResults","AIHelp","Upstreams","Help"]),
             ("窗口",[]),("帮助",["Help","About"])]
         self.menuBar().clear()
         menus={}
@@ -72,6 +78,17 @@ class CommandMixin:
             cmd="Task_"+key
             add(cmd,t["label"],lambda k=key:self.run_named(k))
             menus[name].addAction(self.actions[cmd])
+        for r in catalog():
+            if r["menu"] not in menus:continue
+            key="Source_"+r["name"].replace("-","_")
+            add(key,r["title"]+(" · 接入状态" if r["command"] else " · 研究 / HOLD"),lambda n=r["name"]:self.upstream_detail(n))
+            menus[r["menu"]].addAction(self.actions[key])
+        flow=menus["工具"].addMenu("工程工作流程")
+        for title,keys in (("01 设计与参数",["NurbsCurve","Graph","Box","Cylinder"]),("02 几何编辑",["Move","Rotate","BooleanUnion","BooleanDifference"]),("03 网格与求解",["Mesh","MeshExchange","Run"]),("04 后处理与交换",["Displacement","SectionZ","FourViews","Export3DM"]),("05 AI 变更与校核",["AIReview","AIResults","Upstreams"])):
+            stage=flow.addMenu(title)
+            for key in keys:stage.addAction(self.actions[key])
+        for key,t in self.tasks.items():
+            flow.addAction(self.actions["Task_"+key])
         for title,labels in {"曲线":["NURBS 控制点编辑","曲线裁剪与连接"],"曲面":["放样与扫掠","曲面缝合与修剪"],"变换":["精确实体缩放"],"制造":["脱模 / 工艺放行（未验收）"]}.items():
             for label in labels:
                 a=menus[title].addAction(label+" · 待集成");a.setEnabled(False)
