@@ -45,15 +45,17 @@ class CommandMixin:
             ("Sphere","球体","sphere",[("半径 mm",10)]),
             ("Cone","圆锥台","cone",[("底半径 mm",10),("顶半径 mm",3),("高度 mm",30)])
         ):add(key,label,lambda k=kind,p=params:self.primitive_dialog(k,p))
+        for key,label,op in (("Move","平移实体","move"),("Rotate","绕原点旋转实体","rotate"),("BooleanUnion","布尔并集","union"),("BooleanDifference","布尔差集","difference"),("BooleanIntersection","布尔交集","intersection")):
+            add(key,label,lambda op=op:self.edit_dialog(op))
         # Menu sections follow CAD task groups, not a clone of Rhino assets.
         groups=[
             ("文件",["Open","Reload","Clear","Export3DM","ExportImage","Exit"]),
             ("编辑",["CopyReport"]),
             ("视图",["Fit","Perspective","Top","Front","Right","FourViews","Shaded","Wireframe","Points"]),
             ("曲线",["Graph"]),("曲面",[]),
-            ("实体",["Box","Cylinder","Sphere","Cone","Graph"]),
+            ("实体",["Box","Cylinder","Sphere","Cone","BooleanUnion","BooleanDifference","BooleanIntersection","Graph"]),
             ("网格",["Mesh","Points"]),
-            ("标注",["Bounds"]),("变换",[]),
+            ("标注",["Bounds"]),("变换",["Move","Rotate"]),
             ("分析",["Bounds","SectionX","SectionY","SectionZ","Displacement","ResetDeform"]),
             ("制造",[]),("求解",["Run"]),("工具",["Graph","Results","Help"]),
             ("窗口",[]),("帮助",["Help","About"])]
@@ -68,7 +70,7 @@ class CommandMixin:
             cmd="Task_"+key
             add(cmd,t["label"],lambda k=key:self.run_named(k))
             menus[name].addAction(self.actions[cmd])
-        for title,labels in {"曲线":["NURBS 控制点编辑","曲线裁剪与连接"],"曲面":["放样与扫掠","曲面缝合与修剪"],"变换":["精确实体移动 / 旋转 / 缩放"],"制造":["脱模 / 工艺放行（未验收）"]}.items():
+        for title,labels in {"曲线":["NURBS 控制点编辑","曲线裁剪与连接"],"曲面":["放样与扫掠","曲面缝合与修剪"],"变换":["精确实体缩放"],"制造":["脱模 / 工艺放行（未验收）"]}.items():
             for label in labels:
                 a=menus[title].addAction(label+" · 待集成");a.setEnabled(False)
         for d in self.findChildren(QtWidgets.QDockWidget):menus["窗口"].addAction(d.toggleViewAction())
@@ -157,3 +159,32 @@ class CommandMixin:
         self.log.clear();self.proc.setWorkingDirectory(str(core))
         self.proc.start(sys.executable,["-u",str(core/"biosoft_cad_primitives.py"),kind,*map(str,values),"--output",str(out)])
         self.statusBar().showMessage("Generating exact BRep "+kind)
+
+    def edit_dialog(self,op):
+        if self.proc.state()!=QtCore.QProcess.ProcessState.NotRunning or self.pending:return
+        if self.source is None or self.source.suffix.lower()!=".glb":
+            QtWidgets.QMessageBox.information(self,"Edit","Open a verified GLB with its original STEP first.");return
+        source=self.source.with_suffix(".step")
+        if not source.is_file():QtWidgets.QMessageBox.warning(self,"Edit","Matching STEP missing.");return
+        if op in ("move","rotate"):
+            dialog=QtWidgets.QDialog(self);dialog.setWindowTitle(op+" | exact STEP")
+            layout=QtWidgets.QFormLayout(dialog);fields=[]
+            for axis in "XYZ":
+                field=QtWidgets.QDoubleSpinBox();field.setRange(-1000,1000);field.setDecimals(3);field.setSuffix(" mm" if op=="move" else " °");fields.append(field);layout.addRow(axis,field)
+            buttons=QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Ok|QtWidgets.QDialogButtonBox.StandardButton.Cancel)
+            buttons.accepted.connect(dialog.accept);buttons.rejected.connect(dialog.reject);layout.addRow(buttons)
+            if dialog.exec()!=QtWidgets.QDialog.DialogCode.Accepted:return
+            self.create_edit(op,source,[f.value() for f in fields])
+        else:
+            other,_=QtWidgets.QFileDialog.getOpenFileName(self,"Choose second verified STEP",str(source.parent),"STEP (*.step)")
+            if other:self.create_edit(op,source,other=other)
+    def create_edit(self,op,source,values=(),other=None):
+        if self.proc.state()!=QtCore.QProcess.ProcessState.NotRunning or self.pending:return
+        core=Path(__file__).resolve().parent
+        out=self.base/"outputs"/"edits"/datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        args=["-u",str(core/"biosoft_cad_edit.py"),op,str(source),"--output",str(out)]
+        if values:args.extend(["--values",*map(str,values)])
+        if other:args.extend(["--other",str(other)])
+        self.auto_result=out/(op+".glb")
+        self.log.clear();self.proc.setWorkingDirectory(str(core));self.proc.start(sys.executable,args)
+        self.statusBar().showMessage("Editing verified STEP: "+op)
