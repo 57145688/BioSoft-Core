@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "scope": "Pinned upstream research source snapshots; not a vendored distribution or package lock",
+  "repositories": [
+    {
+      "repository": "orbingol/NURBS-Python",
+      "commit": "2d19713a5e097ae99fda38b02b9b35d58c2aeb13",
+      "name": "geomdl",
+      "scope": "library integration"
+    },
+    {
+      "repository": "nschloe/meshio",
+      "commit": "b2ee99842e119901349fdeee06b5bf61e01f450a",
+      "name": "meshio",
+      "scope": "library integration"
+    },
+    {
+      "repository": "neka-nat/freecad-mcp",
+      "commit": "72ec8af8c2dd44455532c2aed643e93ff9cb7512",
+      "name": "freecad-mcp",
+      "scope": "interface research only"
+    },
+    {
+      "repository": "LBurny/cadpilot",
+      "commit": "c079d2f6b1d17858d4b374610a6174deaacb0d34",
+      "name": "cadpilot",
+      "scope": "interface research only"
+    },
+    {
+      "repository": "jingcheng-chen/rhinomcp",
+      "commit": "810b56fa25d24b2c7aaa52933d97accadc08bcdb",
+      "name": "rhinomcp",
+      "scope": "interface research only"
+    },
+    {
+      "repository": "aphollis/rhino-gh-mcp",
+      "commit": "f5c796d96e28ac82a604ca8ffa291272dbdca903",
+      "name": "rhino-gh-mcp",
+      "scope": "interface research only"
+    }
+  ]
+}
