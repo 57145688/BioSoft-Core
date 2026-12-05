@@ -59,6 +59,11 @@ class Scene:
         self.stale=set(self._doc["objects"])
     def snapshot(self):return copy.deepcopy(self._doc)
     def results(self):return copy.deepcopy(self._values)
+    def display_geometry(self):
+        from biosoft_display_mesh import display_records
+        ops={n["id"]:n["op"] for n in self._doc["graph"]["nodes"]}
+        return [(k,record) for k,v in self._values.items() if k not in self.stale and self.visible(k)
+                for record in display_records(ops[k],v)]
     def _layer(self,key,doc=None):
         d=self._doc if doc is None else doc
         return d["layers"][d["objects"][key]["layer"]]
