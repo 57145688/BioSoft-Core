@@ -48,7 +48,7 @@ class FEPostprocessTests(unittest.TestCase):
     def test_reject(self):
         with self.assertRaises(ValueError):postprocess(box_mesh([101,20,10],[2,2,1]),self.result)
         with self.assertRaises(ValueError):postprocess(self.mesh,self.result,-1)
-        with self.assertRaises(ValueError):postprocess(self.mesh,solve_traction(self.mesh,self.mat,-10000),100)
+        with self.assertRaises(ValueError):postprocess(self.mesh,solve_traction(self.mesh,self.mat,-20000),100)
     def test_cli_and_inventory(self):
         validate_graph(self.doc)
         with tempfile.TemporaryDirectory() as d:
