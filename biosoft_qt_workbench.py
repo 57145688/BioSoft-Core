@@ -18,7 +18,7 @@ class Workbench(QtWidgets.QMainWindow):
         self.plot=QtInteractor(center,auto_update=False);layout.addWidget(self.plot.interactor);self.setCentralWidget(center)
         self.plot.set_background("#e7edf2");self.plot.add_axes();self.plot.enable_parallel_projection()
         toolbar=self.addToolBar("Model / View");toolbar.setMovable(False)
-        for label,fn in (("Open result",self.open_result),("Run task",self.run),("Fit",self.fit),("Perspective",self.iso),("Top",self.top),("Front",self.front),("Right",self.right),("Export 3DM",self.export_3dm)):
+        for label,fn in (("Open result",self.open_result),("Run task",self.run),("Fit",self.fit),("Perspective",self.iso),("Top",self.top),("Front",self.front),("Right",self.right),("Four views",self.four_views),("Export 3DM",self.export_3dm)):
             toolbar.addAction(label,fn)
         toolbar.addSeparator()
         self.mode=QtWidgets.QComboBox();self.mode.addItems(["Surface","Mesh","Displacement"]);self.mode.currentTextChanged.connect(self.render_mesh);toolbar.addWidget(self.mode)
@@ -37,7 +37,7 @@ class Workbench(QtWidgets.QMainWindow):
         self.dock("Calculation messages",self.log,QtCore.Qt.DockWidgetArea.BottomDockWidgetArea)
         self.proc=QtCore.QProcess(self);self.proc.setProcessChannelMode(QtCore.QProcess.ProcessChannelMode.MergedChannels);self.proc.readyReadStandardOutput.connect(self.read_log);self.proc.finished.connect(self.finished);self.proc.errorOccurred.connect(self.process_error)
         self.statusBar().showMessage("LOCAL | SI result data | Research only")
-        for name,items in (("File",[("Open result",self.open_result),("Export Rhino 3DM mesh",self.export_3dm),("Exit",self.close)]),("View",[("Fit",self.fit),("Perspective",self.iso),("Top",self.top),("Front",self.front),("Right",self.right)]),("Compute",[("Run selected task",self.run)]),("Design",[("Parametric node graph",self.open_graph)])):
+        for name,items in (("File",[("Open result",self.open_result),("Export Rhino 3DM mesh",self.export_3dm),("Exit",self.close)]),("View",[("Fit",self.fit),("Perspective",self.iso),("Top",self.top),("Front",self.front),("Right",self.right),("Four views",self.four_views)]),("Compute",[("Run selected task",self.run)]),("Design",[("Parametric node graph",self.open_graph)])):
             menu=self.menuBar().addMenu(name)
             for label,fn in items:menu.addAction(label,fn)
     def dock(self,title,widget,area):
@@ -95,6 +95,13 @@ class Workbench(QtWidgets.QMainWindow):
     def top(self):self.plot.enable_parallel_projection();self.plot.view_xy();self.plot.render()
     def front(self):self.plot.enable_parallel_projection();self.plot.view_xz();self.plot.render()
     def right(self):self.plot.enable_parallel_projection();self.plot.view_yz();self.plot.render()
+    def four_views(self):
+        if self.mesh is None:
+            QtWidgets.QMessageBox.information(self,"View","Open a local result first.");return
+        if getattr(self,"four_window",None) is not None:
+            self.four_window.close()
+        self.four_window=FourViews(self,self.mesh,self.mode.currentText(),self.source.name)
+        self.four_window.show()
     def export_3dm(self):
         if self.source is None or self.source.suffix.lower()!=".glb":QtWidgets.QMessageBox.information(self,"Export","Open a verified GLB first.");return
         p,_=QtWidgets.QFileDialog.getSaveFileName(self,"Export mesh",str(self.source.with_suffix(".3dm")),"Rhino mesh (*.3dm)")
@@ -146,6 +153,32 @@ class Workbench(QtWidgets.QMainWindow):
     def process_error(self,error):self.pending=[];self.log.appendPlainText(self.proc.errorString())
     def closeEvent(self,event):
         if self.proc.state()!=QtCore.QProcess.ProcessState.NotRunning:event.ignore();return
+        if getattr(self,"four_window",None) is not None:self.four_window.close()
+        self.plot.close();super().closeEvent(event)
+
+class FourViews(QtWidgets.QDialog):
+    """Shared data snapshot; independent standard cameras using upstream subplots."""
+    def __init__(self,parent,mesh,mode,name):
+        super().__init__(parent);self.setWindowTitle("Four views | "+name);self.resize(1120,760)
+        layout=QtWidgets.QVBoxLayout(self)
+        self.plot=QtInteractor(self,shape=(2,2),auto_update=False)
+        layout.addWidget(self.plot.interactor)
+        self.mesh=mesh.copy()
+        for index,(title,view) in enumerate((("Top","xy"),("Perspective","iso"),("Front","xz"),("Right","yz"))):
+            self.plot.subplot(index//2,index%2)
+            self.plot.set_background("#e7edf2")
+            kw={"color":"#77a99d","show_edges":mode=="Mesh","show_scalar_bar":False}
+            if mode=="Displacement" and "Displacement (mm)" in self.mesh.point_data:
+                kw.update(scalars="Displacement (mm)",cmap="turbo",show_scalar_bar=index==1)
+            self.plot.add_mesh(self.mesh,**kw)
+            if view=="iso":self.plot.disable_parallel_projection();self.plot.view_isometric()
+            else:
+                self.plot.enable_parallel_projection();getattr(self.plot,"view_"+view)()
+            self.plot.add_text(title,position="upper_left",font_size=12,color="#243649")
+            self.plot.add_axes();self.plot.reset_camera()
+        self.plot.render()
+        layout.addWidget(QtWidgets.QLabel("Read-only snapshot | independent cameras | same model and displayed deformation scale"))
+    def closeEvent(self,event):
         self.plot.close();super().closeEvent(event)
 
 def launch(title,base,tasks):
