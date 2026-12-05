@@ -1,0 +1,100 @@
+{
+  "nodes": [
+    {
+      "id": "outline",
+      "op": "outline",
+      "parameters": {
+        "points": [
+          [
+            0,
+            0
+          ],
+          [
+            60,
+            0
+          ],
+          [
+            60,
+            20
+          ],
+          [
+            35,
+            20
+          ],
+          [
+            35,
+            45
+          ],
+          [
+            15,
+            45
+          ],
+          [
+            15,
+            20
+          ],
+          [
+            0,
+            20
+          ]
+        ]
+      }
+    },
+    {
+      "id": "axis",
+      "op": "skeleton",
+      "inputs": {
+        "outline": "outline"
+      },
+      "parameters": {
+        "pitch_mm": 0.5
+      }
+    },
+    {
+      "id": "body",
+      "op": "body",
+      "inputs": {
+        "outline": "outline"
+      },
+      "parameters": {
+        "thickness_mm": 5
+      }
+    },
+    {
+      "id": "tooling",
+      "op": "mold",
+      "inputs": {
+        "outline": "outline"
+      },
+      "parameters": {
+        "thickness_mm": 5,
+        "border_mm": 5,
+        "floor_mm": 3
+      }
+    },
+    {
+      "id": "material",
+      "op": "material_fit",
+      "parameters": {
+        "samples": [
+          [
+            1,
+            0
+          ],
+          [
+            1.2,
+            12638.8888889
+          ],
+          [
+            1.5,
+            26388.8888889
+          ],
+          [
+            2,
+            43750
+          ]
+        ]
+      }
+    }
+  ]
+}
