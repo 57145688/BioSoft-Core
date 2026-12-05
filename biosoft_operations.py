@@ -88,3 +88,18 @@ def coupled_equilibrium(p,i):
     from biosoft_coupled_equilibrium import solve_equilibrium
     return solve_equilibrium(material=i["material"],**p)
 OPERATIONS["coupled_equilibrium"]=(coupled_equilibrium,"1")
+
+def tet_box(p,i):
+    from biosoft_tet_mesh import box_mesh
+    return _registered(p,i,box_mesh)
+def linear_material(p,i):
+    if i:raise ValueError("operation input slots mismatch")
+    from biosoft_material_library import validate_material
+    record=validate_material(p["record"])
+    if record["model"]!="linear_elastic":raise ValueError("linear elastic record required")
+    return record
+def tet_traction(p,i):
+    if set(i)!={"mesh","material"}:raise ValueError("operation input slots mismatch")
+    from biosoft_tet_solver import solve_traction
+    return solve_traction(i["mesh"],i["material"],**p)
+OPERATIONS.update({k:(v,"1") for k,v in {"tet_box":tet_box,"linear_material":linear_material,"tet_traction":tet_traction}.items()})
