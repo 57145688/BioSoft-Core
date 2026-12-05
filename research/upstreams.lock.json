@@ -37,6 +37,30 @@
       "commit": "f5c796d96e28ac82a604ca8ffa291272dbdca903",
       "name": "rhino-gh-mcp",
       "scope": "interface research only"
+    },
+    {
+      "repository": "sfepy/sfepy",
+      "commit": "485f55eb5cd07f6dacae160a569cb550d0d2caf2",
+      "name": "sfepy",
+      "scope": "nonlinear FE benchmark research"
+    },
+    {
+      "repository": "sofa-framework/sofa",
+      "commit": "38742c436055156b392e1f99de4c724a89b81757",
+      "name": "sofa",
+      "scope": "nonlinear simulation candidate"
+    },
+    {
+      "repository": "SofaDefrost/SoftRobots",
+      "commit": "3dadbaff9f50b379bf1cc680b379b74810751ee0",
+      "name": "softrobots",
+      "scope": "pneumatic and cable simulation candidate"
+    },
+    {
+      "repository": "febiosoftware/FEBio",
+      "commit": "2be6e71d9d3fe218edc4a8be3eccab6006a1cf3c",
+      "name": "febio",
+      "scope": "biomechanics solver candidate; license review required"
     }
   ]
 }
