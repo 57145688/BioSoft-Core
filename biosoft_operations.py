@@ -115,3 +115,15 @@ def polyline(p,i):
     from biosoft_construction import polyline as build
     return _registered(p,i,build)
 OPERATIONS["polyline"]=(polyline,"1")
+
+def silicone_recipe(p,i):
+    from biosoft_recipe import recipe
+    return _registered(p,i,recipe)
+def composite_recipe(p,i):
+    from biosoft_recipe import dual_recipe
+    return _registered(p,i,dual_recipe)
+def recipe_fit(p,i):
+    from biosoft_recipe import fit_recipe_material
+    if set(i)!={"recipe"}:raise ValueError("operation input slots mismatch")
+    return fit_recipe_material(i["recipe"],**p)
+OPERATIONS.update({k:(v,"1") for k,v in {"silicone_recipe":silicone_recipe,"composite_recipe":composite_recipe,"recipe_fit":recipe_fit}.items()})
