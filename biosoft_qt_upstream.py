@@ -83,6 +83,31 @@ class NurbsDialog(QtWidgets.QDialog):
             except Exception as e:QtWidgets.QMessageBox.warning(self,"导出",str(e))
 
 class UpstreamMixin:
+    def step_fea(self):
+        if self.proc.state()!=QtCore.QProcess.ProcessState.NotRunning or self.pending:return
+        if self.source is None or self.source.suffix.lower()!=".glb":
+            QtWidgets.QMessageBox.information(self,"STEP FEA","请先打开具有配套 STEP 与几何报告的 GLB 模型。");return
+        source=self.source.with_suffix(".step")
+        if not source.is_file():QtWidgets.QMessageBox.warning(self,"STEP FEA","缺少配套 STEP");return
+        dialog=QtWidgets.QDialog(self);dialog.setWindowTitle("STEP 小位移有限元基准")
+        layout=QtWidgets.QFormLayout(dialog)
+        label=QtWidgets.QLabel("固定最小 Z 截面，最大 Z 截面指定 X 位移；合成均质线弹性材料，不是气压或人体接触模拟。")
+        label.setWordWrap(True);layout.addRow(label)
+        fields=[]
+        for title,lo,hi,value,dec in (("网格尺寸 mm",.8,6,3,2),("杨氏模量 Pa",1000,1e9,100000,0),("泊松比",0,.45,.3,3),("指定 X 位移 mm",.001,.1,.05,3)):
+            w=QtWidgets.QDoubleSpinBox();w.setDecimals(dec);w.setRange(lo,hi);w.setValue(value);layout.addRow(title,w);fields.append(w)
+        buttons=QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Ok|QtWidgets.QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(dialog.accept);buttons.rejected.connect(dialog.reject);layout.addRow(buttons)
+        if dialog.exec()==QtWidgets.QDialog.DialogCode.Accepted:self.launch_step_fea(source,*[w.value() for w in fields])
+    def launch_step_fea(self,source,size,young,poisson,displacement):
+        import sys
+        if self.proc.state()!=QtCore.QProcess.ProcessState.NotRunning or self.pending:return
+        target=self.base/"outputs"/"step_fea"/datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        self.auto_result=target/"displacement.vtk"
+        self.log.clear();self.log.appendPlainText("STEP FEA: "+str(source))
+        self.proc.setWorkingDirectory(str(CORE))
+        self.proc.start(sys.executable,["-u",str(CORE/"tools/step_fea_cli.py"),str(source),"--output",str(target),"--size-mm",str(size),"--young-pa",str(young),"--poisson",str(poisson),"--displacement-mm",str(displacement)])
+        self.statusBar().showMessage("STEP 有限元计算中")
     def sfepy_benchmark(self):
         """Run only the verified upstream example from a separately provisioned environment."""
         if self.proc.state()!=QtCore.QProcess.ProcessState.NotRunning or self.pending:return
