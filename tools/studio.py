@@ -112,7 +112,7 @@ class Studio:
         self.buttons.append(b);return b
     def menus(self):
         bar=tk.Menu(self.root)
-        groups=[("文件",[("新建工作区  Ctrl+N",self.new_project),("打开工作区  Ctrl+O",self.open_project),("保存工作区  Ctrl+S",self.save_project),("另存为",lambda:self.save_project(True)),("导入轮廓",self.open_outline),("打开设计图",self.open_graph),("选择输出目录",self.choose_output),("退出",self.close)]),
+        groups=[("文件",[("新建工作区  Ctrl+N",self.new_project),("打开工作区  Ctrl+O",self.open_project),("保存工作区  Ctrl+S",self.save_project),("另存为",lambda:self.save_project(True)),("导出便携工程",self.export_archive),("恢复便携工程",self.restore_archive),("导入轮廓",self.open_outline),("打开设计图",self.open_graph),("选择输出目录",self.choose_output),("退出",self.close)]),
                 ("设计",[("轮廓与骨架",lambda:self.pipeline("outline")),("执行设计图  F5",self.run_graph),("可视化节点编辑器",self.edit_graph)]),
                 ("材料",[("材料试样与拟合",self.open_material_lab)]),
                 ("制造",[("凹模与平盖",lambda:self.pipeline("fabrication"))]),
@@ -186,6 +186,28 @@ class Studio:
             self.root.title("BioSoft Design Studio | "+self.project_path.name)
             self.status.set("工作区已保存");return True
         except Exception as e:messagebox.showerror("保存失败",str(e));return False
+    def export_archive(self):
+        from biosoft_project_archive import export_project
+        try:
+            data=self.snapshot()
+            if not messagebox.askyesno("导出工程","归档将包含以下两个本地输入文件：\n"+data["outline"]+"\n"+data["graph"]+"\n不包含计算输出，且不会上传。"):return
+            p=filedialog.asksaveasfilename(defaultextension=".biosoftz",filetypes=[("BioSoft portable project","*.biosoftz")])
+            if p:export_project(data,p);self.status.set("便携工程已导出")
+        except Exception as e:messagebox.showerror("归档失败",str(e))
+    def restore_archive(self):
+        from biosoft_project_archive import restore_project
+        if not self.confirm_change():return
+        src=filedialog.askopenfilename(filetypes=[("BioSoft portable project","*.biosoftz")])
+        if not src:return
+        parent=filedialog.askdirectory(title="选择恢复工程的父目录（将创建新目录）")
+        if not parent:return
+        try:
+            dest=Path(parent)/(Path(src).stem+"-restored")
+            p=restore_project(src,dest)
+            self.apply(workspace.load(p));self.project_path=p;self.remember(p)
+            self.root.title("BioSoft Design Studio | "+p.name)
+            self.tabs.select(self.design_tab);self.status.set("已恢复便携工程")
+        except Exception as e:messagebox.showerror("恢复失败",str(e))
     def navigate(self,selection):
         if selection and selection[0] in self.nav:self.nav[selection[0]]()
     def open_outline(self):
