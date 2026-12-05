@@ -1,5 +1,5 @@
 """Rhino-inspired command registry, menus and toolbars for the real local workbench."""
-import datetime,json
+import datetime,json,sys
 from pathlib import Path
 from PySide6 import QtCore,QtGui,QtWidgets
 
@@ -85,6 +85,7 @@ class CommandMixin:
         self.command.returnPressed.connect(self.dispatch_command);row.addWidget(self.command,1)
         b=QtWidgets.QPushButton("执行");b.clicked.connect(self.dispatch_command);row.addWidget(b)
         self.dock("命令行",command,QtCore.Qt.DockWidgetArea.TopDockWidgetArea)
+        menus["窗口"].addAction(self.findChildren(QtWidgets.QDockWidget)[-1].toggleViewAction())
         self.statusBar().showMessage("LOCAL | CAD mm / result m | Research preview")
     def dispatch_command(self):
         key=self.command.text().strip()
@@ -154,5 +155,5 @@ class CommandMixin:
         out=self.base/"outputs"/"primitives"/datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         self.auto_result=out/(kind+".glb")
         self.log.clear();self.proc.setWorkingDirectory(str(core))
-        self.proc.start(sys.executable if False else __import__("sys").executable,["-u",str(core/"biosoft_cad_primitives.py"),kind,*map(str,values),"--output",str(out)])
+        self.proc.start(sys.executable,["-u",str(core/"biosoft_cad_primitives.py"),kind,*map(str,values),"--output",str(out)])
         self.statusBar().showMessage("Generating exact BRep "+kind)
