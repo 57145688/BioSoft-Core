@@ -23,4 +23,14 @@ def network(p,i):
     if set(i) != set(): raise ValueError("operation input slots mismatch")
     from biosoft_function_graph import validate_network
     return validate_network(p["network"])
-OPERATIONS={k:(v,"1") for k,v in {"outline":outline,"skeleton":axis,"body":body,"mold":mold,"material_fit":material,"network_check":network}.items()}
+def implicit(p,i):
+    if i:raise ValueError("operation input slots mismatch")
+    import copy
+    from biosoft_sdf import compile_sdf
+    compile_sdf(p["spec"])
+    return copy.deepcopy(p["spec"])
+def implicit_mesh(p,i):
+    if set(i)!={"field"}:raise ValueError("operation input slots mismatch")
+    from biosoft_sdf_mesh import reconstruct
+    return reconstruct(i["field"],p["lower_mm"],p["upper_mm"],p["pitch_mm"])
+OPERATIONS={k:(v,"1") for k,v in {"outline":outline,"skeleton":axis,"body":body,"mold":mold,"material_fit":material,"network_check":network,"implicit":implicit,"implicit_mesh":implicit_mesh}.items()}
