@@ -23,7 +23,7 @@ class Workbench(QtWidgets.QMainWindow,CommandMixin):
         for label,fn in (("Open result",self.open_result),("Run task",self.run),("Fit",self.fit),("Perspective",self.iso),("Top",self.top),("Front",self.front),("Right",self.right),("Four views",self.four_views),("Export 3DM",self.export_3dm)):
             toolbar.addAction(label,fn)
         toolbar.addSeparator()
-        self.mode=QtWidgets.QComboBox();self.mode.addItems(["Surface","Mesh","Wireframe","Points","Displacement"]);self.mode.currentTextChanged.connect(self.render_mesh);toolbar.addWidget(self.mode)
+        self.mode=QtWidgets.QComboBox();self.mode.addItems(["Surface","Mesh","Wireframe","Points","Displacement","Von Mises","Equivalent strain"]);self.mode.currentTextChanged.connect(self.render_mesh);toolbar.addWidget(self.mode)
         self.scale=QtWidgets.QDoubleSpinBox();self.scale.setRange(1,1000);self.scale.setValue(1);self.scale.setPrefix("Deform ×");self.scale.valueChanged.connect(self.render_mesh);toolbar.addWidget(self.scale)
         self.tree=QtWidgets.QTreeWidget();self.tree.setHeaderLabels(["Project / task"])
         groups={}
@@ -69,6 +69,7 @@ class Workbench(QtWidgets.QMainWindow,CommandMixin):
         elif p.suffix.lower() in (".vtk",".vtu"):
             meta=json.loads((p.parent/"fea_report.json").read_text(encoding="utf-8"))
             if meta["status"]!="PASS":raise ValueError("FEA report not passed")
+            if p.suffix.lower()==".vtk" and meta.get("vtk_sha256") and hashlib.sha256(p.read_bytes()).hexdigest()!=meta["vtk_sha256"]:raise ValueError("FEA result checksum mismatch")
             mesh=pv.read(str(p))
             if not isinstance(mesh,pv.UnstructuredGrid) or not np.all(mesh.celltypes==10) or mesh.n_points!=meta["nodes"] or mesh.n_cells!=meta["tetrahedra"]:raise ValueError("FEA mesh/report mismatch")
             u=np.asarray(mesh.point_data["displacement_m"])
@@ -89,6 +90,10 @@ class Workbench(QtWidgets.QMainWindow,CommandMixin):
         mode=self.mode.currentText()
         kw={"show_edges":mode=="Mesh","color":"#77a99d","smooth_shading":mode=="Surface","reset_camera":False}
         if mode=="Displacement" and has_u:kw.update(scalars="Displacement (mm)",cmap="turbo",show_scalar_bar=True)
+        field={"Von Mises":"von_mises_pa","Equivalent strain":"equivalent_strain"}.get(mode)
+        if field and field in m.cell_data:
+            kw.update(scalars=field,cmap="viridis",show_scalar_bar=True,preference="cell")
+        elif field:self.statusBar().showMessage("当前模型无该结果场")
         if mode in ("Wireframe","Points"):kw.update(style=mode.lower(),smooth_shading=False)
         self.plot.add_mesh(m,**kw);self.mesh=m
         self.plot.camera_position=cam
