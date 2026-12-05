@@ -82,6 +82,18 @@ def main():
     rotated=edit("rotate",src,data/"rotated",[0,0,90])
     assert abs(rotated["brep_volume_mm3"]-6000)<1e-6
     print("STEP MOVE ROTATE BOOLEAN PASS")
+    assert "StepFEA" in win.actions
+    win.launch_step_fea(src,3,100000,.3,.05)
+    deadline=time.monotonic()+90
+    while (win.proc.state()!=QtCore.QProcess.ProcessState.NotRunning or win.auto_result is not None) and time.monotonic()<deadline:
+        app.processEvents();time.sleep(.05)
+    app.processEvents()
+    assert win.source.name=="displacement.vtk",win.log.toPlainText()
+    fea=json.loads((win.source.parent/"fea_report.json").read_text())
+    assert fea["status"]=="PASS" and fea["tetrahedra"]>0
+    win.grab().save(str(out/"step_fea_workbench.png"))
+    print("MENU STEP FEA AND AUTO RESULT PASS",fea["nodes"],fea["tetrahedra"])
+    win.load_result(src.with_suffix(".glb"));app.processEvents()
     win.grab().save(str(out/"rhino_style_workbench.png"))
     tools_menu=win.workflow_menus["工具"]
     flow=win.workflow_menu
