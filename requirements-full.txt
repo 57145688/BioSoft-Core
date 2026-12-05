@@ -1,0 +1,3 @@
+-r requirements-qa.txt
+-r requirements-geometry.txt
+-r requirements-outline.txt
