@@ -1,0 +1,49 @@
+{
+  "nodes": [
+    {
+      "id": "tet_box",
+      "op": "tet_box",
+      "parameters": {
+        "size_mm": [
+          100,
+          20,
+          10
+        ],
+        "divisions": [
+          2,
+          2,
+          1
+        ]
+      }
+    },
+    {
+      "id": "linear_material",
+      "op": "linear_material",
+      "parameters": {
+        "record": {
+          "id": "linear_coupon",
+          "revision": "1",
+          "model": "linear_elastic",
+          "parameters": {
+            "young_pa": 1000000,
+            "poisson": 0.3,
+            "density_kg_m3": 1000
+          },
+          "source": "synthetic analytical benchmark",
+          "qualification": "research_only"
+        }
+      }
+    },
+    {
+      "id": "tet_traction",
+      "op": "tet_traction",
+      "parameters": {
+        "traction_pa": 10000
+      },
+      "inputs": {
+        "mesh": "tet_box",
+        "material": "linear_material"
+      }
+    }
+  ]
+}
