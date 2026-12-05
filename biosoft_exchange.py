@@ -21,7 +21,12 @@ def convert_tetra_vtu(source,target):
     if not mesh.cells or any(c.type!="tetra" for c in mesh.cells):raise ValueError("tetrahedra required")
     u=mesh.point_data.get("displacement_m")
     if u is None or u.shape!=mesh.points.shape or not np.all(np.isfinite(u)) or not np.all(np.isfinite(mesh.points)):raise ValueError("invalid displacement field")
+    for key,blocks in mesh.cell_data.items():
+        if len(blocks)!=len(mesh.cells) or any(not np.all(np.isfinite(v)) for v in blocks):raise ValueError("invalid cell result "+key)
     meshio.write(out,mesh,file_format="vtu")
     read=meshio.read(out)
     if not np.array_equal(read.points,mesh.points) or not np.array_equal(read.point_data["displacement_m"],u) or not np.array_equal(read.get_cells_type("tetra"),mesh.get_cells_type("tetra")):raise ValueError("mesh roundtrip mismatch")
-    return {"status":"PASS","nodes":len(mesh.points),"tetrahedra":len(mesh.get_cells_type("tetra")),"units":"m","scope":"format exchange, not new solution"}
+    if set(read.cell_data)!=set(mesh.cell_data):raise ValueError("cell field names changed")
+    for key in mesh.cell_data:
+        if not np.array_equal(read.get_cell_data(key,"tetra"),mesh.get_cell_data(key,"tetra")):raise ValueError("cell field changed: "+key)
+    return {"status":"PASS","cell_fields":sorted(mesh.cell_data),"nodes":len(mesh.points),"tetrahedra":len(mesh.get_cells_type("tetra")),"units":"m","scope":"format exchange, not new solution"}
