@@ -1,0 +1,27 @@
+name: 3D FEA Benchmark
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'biosoft_fea.py'
+      - 'requirements-fea.txt'
+      - 'tools/fea_smoke.py'
+      - '.github/workflows/fea-benchmark.yml'
+permissions:
+  contents: read
+jobs:
+  fea:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-fea.txt
+      - run: python tools/fea_smoke.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FEA-synthetic-coupons
+          path: fea-results/
+          retention-days: 7
