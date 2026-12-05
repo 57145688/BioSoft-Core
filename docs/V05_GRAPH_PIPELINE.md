@@ -1,0 +1,3 @@
+# V0.5 integrated graph candidate
+Run tools/design_cli.py examples/design_graph_demo.json --output <new-directory> with the existing geometry and outline dependencies. The graph invokes only an explicit registry. Node IDs are restricted and output must be new. Exports include per-node results, geometry artifacts, hashes and final manifest. A missing manifest means an incomplete run. Material samples in the demonstration are synthetic. No pressure, human fit or manufacturing release is implied.
+This is a CLI integration, not Noodle or a complete visual editor. Cache is process-local; no cross-session artifact cache. Geometry and dependency QA remain pending for this new integration. Existing DP03/DP04 interfaces unchanged.
