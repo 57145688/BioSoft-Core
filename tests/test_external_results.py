@@ -18,6 +18,43 @@ class ExternalResultsTests(unittest.TestCase):
         log=self.fixture(.5,5)+self.fixture()+"N O R M A L   T E R M I N A T I O N\n"
         self.assertEqual(review_log(self.p,log)["comparison"]["status"],"PASS")
         self.assertEqual(review_log(self.p,self.fixture(zero=True)+"NORMAL TERMINATION")["comparison"]["status"],"FAIL")
+    def test_febio_413_observed_record(self):
+        # Final 18-node record transcribed from P52 operator log, not simulated data.
+        final="""Data Record #1
+===========================================================================
+Step = 10
+Time = 1
+Data = biosoft_displacement
+1,0,0,0
+2,0,9.15228163446e-17,-0.00299745670805
+3,0,-0.00299745670805,-9.31070434386e-17
+4,0,-0.00299745670805,-0.00299745670805
+5,0,-0.0059949134161,0
+6,0,-0.0059949134161,-0.00299745670805
+7,0.0499251992278,-6.77758968939e-16,-1.55895843862e-16
+8,0.0499251992278,1.702523581e-16,-0.00299745670805
+9,0.0499251992278,-0.00299745670805,-6.41522563425e-16
+10,0.0499251992278,-0.00299745670805,-0.00299745670805
+11,0.0499251992278,-0.0059949134161,-6.59298807747e-16
+12,0.0499251992278,-0.0059949134161,-0.00299745670805
+13,0.0998503984555,-1.10942953576e-15,-5.30982986505e-16
+14,0.0998503984555,-7.48886861773e-16,-0.00299745670805
+15,0.0998503984555,-0.00299745670805,-1.02956665953e-15
+16,0.0998503984555,-0.00299745670805,-0.00299745670805
+17,0.0998503984555,-0.00599491341609,-1.26854882968e-15
+18,0.0998503984555,-0.00599491341609,-0.00299745670805
+
+ N O R M A L   T E R M I N A T I O N
+"""
+        r=review_log(self.p,final)
+        self.assertEqual((r["step"],r["time"]),(10,1.0))
+        self.assertEqual(r["comparison"]["status"],"PASS")
+        self.assertAlmostEqual(r["comparison"]["max_error_mm"],0.0001496015445,places=12)
+        self.assertEqual(r["comparison"]["tolerance_mm"],0.001)
+        for bad in (final.replace("18,0.099","17,0.099",1),
+                    final.replace("Time = 1","Time = 0.9"),
+                    final.replace("N O R M A L","A B N O R M A L")):
+            with self.assertRaises(ValueError):review_log(self.p,bad)
     def test_bad(self):
         for log in (self.fixture(.5,5),self.fixture().replace("18,","17,",1),self.fixture().replace("18,","19,",1),self.fixture().replace("18,","18,nan,",1),self.fixture().rsplit("\n",2)[0]):
             with self.assertRaises(ValueError):read_final_displacements(log,18)
