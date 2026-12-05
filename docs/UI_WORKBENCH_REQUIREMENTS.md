@@ -1,0 +1,15 @@
+# BioSoft-Core V1.0 — professional CAD workbench requirements
+Owner direction (2026-12-05): make the software interface like Rhino. Adopt familiar CAD interaction and layout, not proprietary code, artwork, trademarks or an exact clone. Core first; domain Studio expansion remains deferred.
+## Required layout
+- Native-style menu: File, Edit, View, Curve, Surface, Solid, Mesh, Implicit, Assembly, Material, Simulation, Fabrication, Tools, Help.
+- Top configurable toolbars; left compact modeling tools; center dockable four synchronized views (Top, Front, Right, Perspective); right object/layer tree and context properties; bottom command history and status toggles.
+- Four views share one scene, model IDs, selection and units. Double-click view title to maximize/restore. Orthographic views must be orthographic, not perspective approximations.
+- Command entry with aliases, history, prompts, cancellation, validation and explicit commit. GUI actions and CLI/AI calls must use the same registered operations and validation.
+- Grid, construction plane, world/local coordinates, numeric transforms, object snapping (endpoint/midpoint/center where supported), selection, hide/show/lock, zoom/pan/orbit and fit. Undo/redo must restore document state without silently losing data.
+- Grasshopper-inspired detachable node editor, using existing typed graph document and DAG. Editing a parameter marks dependent results stale. Distinguish BRep, mesh and implicit objects; display units and quality/provenance. Do not pretend mesh is exact CAD.
+- Material and solver workspaces: editable model inputs, job status, field/result view, convergence and limitations. Manufacturing view: mold candidates and checks, no release from visualization alone.
+## Implementation choice
+Preserve existing Tk launcher as fallback until replacement passes. Prefer evaluation of a Qt/PySide6 desktop shell with dock widgets and local Three.js or OCCT viewport adapters; this is a candidate requiring dependency, license and P52 runtime validation, not a selected dependency or implemented feature. Reuse existing Core APIs, workspace archive and verified result index. No CDN runtime for private models; local/offline by default. No cross-domain data leakage.
+## Acceptance
+UI01 four-view real model, linked selection and maximize/restore; UI02 command-to-document execution with cancellation and undo; UI03 layer visibility and persistence; UI04 validated numeric edit and geometry regeneration; UI05 snapping and construction planes; UI06 node editor roundtrip and downstream invalidation; UI07 load verified BRep-derived and SDF meshes, show distinct representation and units; UI08 errors, logs and responsive background calculation; UI09 offline operation and project archive restore; UI10 installation, launch and Windows P52 interactive regression.
+A mockup, screenshot, static image, or browser viewer alone is insufficient. Release requires working interaction and recorded P52 acceptance; distinguish implementation, smoke test and verified status.
