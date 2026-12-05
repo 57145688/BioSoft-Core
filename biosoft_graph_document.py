@@ -13,6 +13,8 @@ SLOTS["coupled_equilibrium"]={"material":"material_record"}
 DEFAULTS["coupled_equilibrium"]={"initial_abs_pa":120000,"initial_volume_m3":0.00001,"piston_area_mm2":100,"coupon_length_mm":100,"coupon_area_mm2":100,"max_extension_mm":50}
 SLOTS.update({"tet_box":{},"linear_material":{},"tet_traction":{"mesh":"tet_box","material":"linear_material"}})
 DEFAULTS.update({"tet_box":{"size_mm":[100,20,10],"divisions":[2,2,1]},"linear_material":{"record":{"id":"linear_coupon","revision":"1","model":"linear_elastic","parameters":{"young_pa":1000000,"poisson":0.3,"density_kg_m3":1000},"source":"synthetic analytical benchmark","qualification":"research_only"}},"tet_traction":{"traction_pa":10000}})
+SLOTS["tet_visual"]={"mesh":"tet_box","solution":"tet_traction"}
+DEFAULTS["tet_visual"]={"deformation_scale":1.0}
 def validate_graph(doc,complete=True):
     nodes=doc["nodes"]
     if not isinstance(nodes,list) or not 1<=len(nodes)<=100:raise ValueError("1–100 nodes required")
