@@ -30,6 +30,8 @@ class CommandMixin(UpstreamMixin):
             ("Wireframe","线框",lambda:self.mode.setCurrentText("Wireframe"),None),
             ("Points","节点",lambda:self.mode.setCurrentText("Points"),None),
             ("Displacement","位移云图",lambda:self.mode.setCurrentText("Displacement"),None),
+            ("VonMises","等效应力 (Pa)",lambda:self.mode.setCurrentText("Von Mises"),None),
+            ("EquivalentStrain","等效应变",lambda:self.mode.setCurrentText("Equivalent strain"),None),
             ("Bounds","模型尺寸与统计",self.model_statistics,None),
             ("SectionX","X 向截面",lambda:self.section("x"),None),
             ("SectionY","Y 向截面",lambda:self.section("y"),None),
@@ -67,7 +69,7 @@ class CommandMixin(UpstreamMixin):
             ("实体",["Box","Cylinder","Sphere","Cone","BooleanUnion","BooleanDifference","BooleanIntersection","Graph"]),
             ("网格",["Mesh","Points","MeshExchange"]),
             ("标注",["Bounds"]),("变换",["Move","Rotate"]),
-            ("分析",["Bounds","SectionX","SectionY","SectionZ","Displacement","ResetDeform","SfePyResults"]),
+            ("分析",["Bounds","SectionX","SectionY","SectionZ","Displacement","VonMises","EquivalentStrain","ResetDeform","SfePyResults"]),
             ("制造",[]),("求解",["Run","StepFEA","SfePyBenchmark"]),("工具",["Graph","Results","AIReview","AIResults","AIHelp","Upstreams","Help"]),
             ("窗口",[]),("帮助",["Help","About"])]
         self.menuBar().clear()
@@ -91,7 +93,7 @@ class CommandMixin(UpstreamMixin):
         self.workflow_menu=flow
         stages={}
         self.workflow_stages=stages
-        for number,title,keys in ((1,"设计与参数",["NurbsCurve","Graph"]),(2,"几何建模",["Box","Cylinder","Move","Rotate","BooleanUnion","BooleanDifference"]),(3,"功能结构",[]),(4,"网格与求解",["Mesh","MeshExchange","Run","StepFEA","SfePyBenchmark"]),(5,"制造设计",[]),(6,"后处理与交换",["Displacement","SectionZ","FourViews","Export3DM","SfePyResults"]),(7,"AI 变更与校核",["AIReview","AIResults","Upstreams"])):
+        for number,title,keys in ((1,"设计与参数",["NurbsCurve","Graph"]),(2,"几何建模",["Box","Cylinder","Move","Rotate","BooleanUnion","BooleanDifference"]),(3,"功能结构",[]),(4,"网格与求解",["Mesh","MeshExchange","Run","StepFEA","SfePyBenchmark"]),(5,"制造设计",[]),(6,"后处理与交换",["Displacement","VonMises","EquivalentStrain","SectionZ","FourViews","Export3DM","SfePyResults"]),(7,"AI 变更与校核",["AIReview","AIResults","Upstreams"])):
             stage=flow.addMenu(f"{number:02d} {title}");stages[number]=stage
             for key in keys:stage.addAction(self.actions[key])
         for key,t in self.tasks.items():
