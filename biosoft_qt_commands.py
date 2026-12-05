@@ -70,6 +70,7 @@ class CommandMixin(UpstreamMixin):
             ("窗口",[]),("帮助",["Help","About"])]
         self.menuBar().clear()
         menus={}
+        self.workflow_menus=menus
         for title,keys in groups:
             m=self.menuBar().addMenu(title);menus[title]=m
             for key in keys:m.addAction(self.actions[key])
@@ -85,7 +86,9 @@ class CommandMixin(UpstreamMixin):
             add(key,r["title"]+(" · 接入状态" if r["command"] else " · 研究 / HOLD"),lambda n=r["name"]:self.upstream_detail(n))
             menus[r["menu"]].addAction(self.actions[key])
         flow=menus["工具"].addMenu("工程工作流程")
+        self.workflow_menu=flow
         stages={}
+        self.workflow_stages=stages
         for number,title,keys in ((1,"设计与参数",["NurbsCurve","Graph"]),(2,"几何建模",["Box","Cylinder","Move","Rotate","BooleanUnion","BooleanDifference"]),(3,"功能结构",[]),(4,"网格与求解",["Mesh","MeshExchange","Run","SfePyBenchmark"]),(5,"制造设计",[]),(6,"后处理与交换",["Displacement","SectionZ","FourViews","Export3DM"]),(7,"AI 变更与校核",["AIReview","AIResults","Upstreams"])):
             stage=flow.addMenu(f"{number:02d} {title}");stages[number]=stage
             for key in keys:stage.addAction(self.actions[key])
