@@ -13,7 +13,7 @@ from biosoft_qt_commands import CommandMixin
 
 class Workbench(QtWidgets.QMainWindow,CommandMixin):
     def __init__(self,title,base,tasks):
-        super().__init__();self.base=Path(base).resolve();self.tasks=tasks;self.pending=[];self.current=None;self.mesh=None;self.source=None;self.original=None;self.auto_result=None
+        super().__init__();self.base=Path(base).resolve();self.tasks=tasks;self.pending=[];self.current=None;self.mesh=None;self.source=None;self.original=None;self.auto_result=None;self.nonlinear_report=None
         self.setWindowTitle(title+" | Qt/VTK research preview");self.resize(1440,900)
         self.setStyleSheet("QMainWindow,QWidget{background:#f0f3f6;color:#243649} QToolBar{background:#dfe7ee;border:0;padding:5px} QMenuBar{background:#dfe7ee} QDockWidget::title{background:#d9e3eb;padding:7px} QPushButton,QComboBox,QDoubleSpinBox{background:white;border:1px solid #a4b5c3;padding:6px} QTreeWidget,QPlainTextEdit{background:white;border:1px solid #c9d3db} QStatusBar{background:#dfe7ee}")
         center=QtWidgets.QWidget();layout=QtWidgets.QVBoxLayout(center);layout.setContentsMargins(4,4,4,4)
@@ -152,17 +152,23 @@ class Workbench(QtWidgets.QMainWindow,CommandMixin):
     def read_log(self):self.log.appendPlainText(bytes(self.proc.readAllStandardOutput()).decode("utf-8",errors="replace"))
     def finished(self,code,status):
         self.read_log()
-        if code or status!=QtCore.QProcess.ExitStatus.NormalExit:self.pending=[];self.auto_result=None;self.statusBar().showMessage("Task failed");return
+        if code or status!=QtCore.QProcess.ExitStatus.NormalExit:self.pending=[];self.auto_result=None;self.nonlinear_report=None;self.statusBar().showMessage("Task failed");return
+        if self.nonlinear_report is not None:
+            report=self.nonlinear_report;self.nonlinear_report=None
+            try:self.show_nonlinear_results(report);self.statusBar().showMessage("非线性基准计算完成；已加载结果")
+            except Exception as e:self.log.appendPlainText(str(e));self.statusBar().showMessage("基准报告加载失败")
+            return
         if self.auto_result is not None:
             p=self.auto_result;self.auto_result=None
             try:self.load_result(p);self.statusBar().showMessage("BRep generation and result load complete")
             except Exception as e:self.log.appendPlainText(str(e));self.statusBar().showMessage("Result load failed")
             return
         self.next_step()
-    def process_error(self,error):self.pending=[];self.auto_result=None;self.log.appendPlainText(self.proc.errorString())
+    def process_error(self,error):self.pending=[];self.auto_result=None;self.nonlinear_report=None;self.log.appendPlainText(self.proc.errorString())
     def closeEvent(self,event):
         if self.proc.state()!=QtCore.QProcess.ProcessState.NotRunning:event.ignore();return
         if getattr(self,"four_window",None) is not None:self.four_window.close()
+        if getattr(self,"nonlinear_window",None) is not None and self.nonlinear_window.isVisible():self.nonlinear_window.close()
         self.plot.close();super().closeEvent(event)
 
 class FourViews(QtWidgets.QDialog):
