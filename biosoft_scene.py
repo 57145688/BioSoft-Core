@@ -98,6 +98,8 @@ class Scene:
         if allowed_ops is not None and any(n["op"] not in allowed_ops for n in graph["nodes"]):
             raise ValueError("operation outside this workbench preview")
         # Graph validation is structural; physical parameter validation happens here.
-        v,h=evaluate(graph["nodes"],OPERATIONS)
+        # Reuse only currently valid results; discard candidate cache on failure.
+        cache={digest:self._values[k] for k,digest in self._hashes.items() if k not in self.stale}
+        v,h=evaluate(graph["nodes"],OPERATIONS,cache=cache)
         self._values=v;self._hashes=h;self.stale.clear()
         return dict(h)
