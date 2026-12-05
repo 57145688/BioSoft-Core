@@ -1,0 +1,146 @@
+"""Workflow menu adapters for reused upstream packages.
+Research-only source snapshots are never executed by this module.
+"""
+import datetime,json,math,itertools
+from pathlib import Path
+from importlib.metadata import version,PackageNotFoundError
+from PySide6 import QtCore,QtGui,QtWidgets
+CORE=Path(__file__).resolve().parent
+
+CATALOG={
+    "geomdl":("曲线","NURBS-Python","geomdl","数值曲线求值、控制点参数及采样；非精确 BRep 编辑","NurbsCurve"),
+    "meshio":("网格","meshio","meshio","四面体网格及位移场 VTK/VTU 交换","MeshExchange"),
+    "freecad-mcp":("实体","FreeCAD MCP",None,"外部 CAD 适配；源码研究，未连接服务",None),
+    "cadpilot":("编辑","CADPilot",None,"特征和会话管理；源码研究",None),
+    "rhinomcp":("工具","RhinoMCP",None,"Rhino 外部接口；需商业软件及单独适配",None),
+    "rhino-gh-mcp":("工具","Rhino-GH-MCP",None,"Grasshopper 外部接口；需独立适配",None),
+    "sfepy":("求解","SfePy","sfepy","超弹性求解器基准；独立环境，专业适配尚未放行",None),
+    "sofa":("求解","SOFA",None,"非线性动力学；源码研究，未连接求解器",None),
+    "softrobots":("求解","SoftRobots",None,"柔性驱动仿真；需 SOFA 插件及验证",None),
+    "febio":("求解","FEBio",None,"生物力学求解；需运行与许可审查",None),
+}
+
+def catalog():
+    lock=json.loads((CORE/"research/upstreams.lock.json").read_text(encoding="utf-8"))
+    rows=[]
+    for r in lock["repositories"]:
+        if r["name"] not in CATALOG:continue
+        menu,title,package,description,command=CATALOG[r["name"]]
+        installed=None
+        if package:
+            try:installed=version(package)
+            except PackageNotFoundError:pass
+        rows.append(dict(r,menu=menu,title=title,description=description,command=command,installed=installed))
+    return rows
+
+def default_curve():
+    return {"points":[[30,0,0],[30,30,0],[0,30,0]],"weights":[1,math.sqrt(.5),1],"degree":2,"knots":[0,0,0,1,1,1],"count":101}
+
+class NurbsDialog(QtWidgets.QDialog):
+    """Editable JSON parameters, upstream numeric evaluator and actual VTK preview."""
+    def __init__(self,parent):
+        super().__init__(parent);self.setWindowTitle("NURBS-Python | 参数化曲线");self.resize(1050,650)
+        from pyvistaqt import QtInteractor
+        layout=QtWidgets.QVBoxLayout(self)
+        layout.addWidget(QtWidgets.QLabel("控制点单位 mm；权重、阶次、节点向量。仅采样曲线，不是精确 BRep 或曲面。"))
+        split=QtWidgets.QSplitter();layout.addWidget(split,1)
+        self.editor=QtWidgets.QPlainTextEdit();self.editor.setPlainText(json.dumps(default_curve(),indent=2));split.addWidget(self.editor)
+        self.plot=QtInteractor(self,auto_update=False);split.addWidget(self.plot.interactor);split.setSizes([380,650])
+        row=QtWidgets.QHBoxLayout();layout.addLayout(row)
+        self.status=QtWidgets.QLabel("");row.addWidget(self.status,1)
+        for label,fn in (("重新计算",self.recalculate),("导出采样 JSON",self.save),("关闭",self.accept)):
+            b=QtWidgets.QPushButton(label);b.clicked.connect(fn);row.addWidget(b)
+        self.result=None
+        self.recalculate()
+        self.finished.connect(lambda _:self.plot.close())
+    def recalculate(self):
+        try:
+            import numpy as np
+            import pyvista as pv
+            from biosoft_exchange import sample_nurbs
+            raw=self.editor.toPlainText()
+            if len(raw)>100000:raise ValueError("曲线参数过大")
+            params=json.loads(raw)
+            result=sample_nurbs(**params)
+            points=np.asarray(result["points"])
+            controls=np.asarray(params["points"])
+            self.plot.clear();self.plot.set_background("#e7edf2")
+            self.plot.add_mesh(pv.lines_from_points(points),color="#167e92",line_width=4)
+            self.plot.add_mesh(pv.lines_from_points(controls),color="#83909e",line_width=1)
+            self.plot.add_points(controls,color="#b47f42",point_size=12,render_points_as_spheres=True)
+            self.plot.add_axes();self.plot.view_xy();self.plot.reset_camera();self.plot.render()
+            self.result=dict(result,parameters=params)
+            self.status.setText(f"计算完成：{len(points)} 个采样点")
+            return self.result
+        except Exception as e:
+            self.result=None;self.status.setText("计算失败："+str(e)[:150]);return None
+    def save(self):
+        if self.result is None:return
+        path,_=QtWidgets.QFileDialog.getSaveFileName(self,"Export sampled curve","","JSON (*.json)")
+        if path:
+            try:
+                with Path(path).open("x",encoding="utf-8") as f:json.dump(self.result,f,ensure_ascii=False,indent=2,allow_nan=False)
+            except Exception as e:QtWidgets.QMessageBox.warning(self,"导出",str(e))
+
+class UpstreamMixin:
+    def nurbs_curve(self):
+        try:
+            d=NurbsDialog(self);d.exec()
+        except Exception as e:QtWidgets.QMessageBox.warning(self,"NURBS-Python",str(e))
+    def convert_current_mesh(self):
+        """Convert a selected, already validated local FE result to a separate VTU result."""
+        from biosoft_exchange import convert_tetra_vtu
+        if self.source is None or self.source.suffix.lower()!=".vtk" or self.original is None or "displacement_m" not in self.original.point_data:raise ValueError("请先打开经过报告校验的 VTK 有限元结果")
+        source=self.source
+        meta=json.loads((source.parent/"fea_report.json").read_text(encoding="utf-8"))
+        if meta["status"]!="PASS" or meta["nodes"]!=self.original.n_points or meta["tetrahedra"]!=self.original.n_cells:raise ValueError("FEA report mismatch")
+        out=self.base/"outputs"/"mesh_exchange"/datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        out.mkdir(parents=True,exist_ok=False)
+        report=convert_tetra_vtu(source,out/"converted.vtu")
+        (out/"fea_report.json").write_text(json.dumps(meta,indent=2,allow_nan=False),encoding="utf-8")
+        (out/"exchange_report.json").write_text(json.dumps(report,indent=2,allow_nan=False),encoding="utf-8")
+        self.load_result(out/"converted.vtu")
+        return report
+    def mesh_exchange(self):
+        try:
+            report=self.convert_current_mesh();self.log.appendPlainText("meshio: "+json.dumps(report));self.statusBar().showMessage("VTK → VTU 校验通过；已显示转换结果")
+        except Exception as e:QtWidgets.QMessageBox.warning(self,"meshio",str(e))
+    def upstream_detail(self,name):
+        r=next(r for r in catalog() if r["name"]==name)
+        dialog=QtWidgets.QDialog(self);dialog.setWindowTitle(r["title"]+" | 开源集成状态");dialog.resize(640,320)
+        layout=QtWidgets.QVBoxLayout(dialog)
+        status="已接通本地命令；运行时仍需依赖" if r["command"] else "源码已锁定；本软件未放行直接调用"
+        label=QtWidgets.QLabel(f'{r["title"]}\n\n{r["description"]}\n\n{status}\n\n源码提交：{r["commit"]}\n本机包版本：{r["installed"] or "未检测 / 不适用"}')
+        label.setWordWrap(True);label.setTextInteractionFlags(QtCore.Qt.TextInteractionFlag.TextSelectableByMouse);layout.addWidget(label,1)
+        button=QtWidgets.QPushButton("查看锁定的上游源码")
+        button.clicked.connect(lambda:QtGui.QDesktopServices.openUrl(QtCore.QUrl("https://github.com/"+r["repository"]+"/tree/"+r["commit"])))
+        layout.addWidget(button)
+        if r["command"]:
+            b=QtWidgets.QPushButton("调用已接入功能");b.clicked.connect(lambda:(dialog.accept(),self.actions[r["command"]].trigger()));layout.addWidget(b)
+        close=QtWidgets.QPushButton("关闭");close.clicked.connect(dialog.accept);layout.addWidget(close);dialog.exec()
+    def upstream_catalog(self):
+        dialog=QtWidgets.QDialog(self);dialog.setWindowTitle("开源组件 / 工程流程");dialog.resize(1060,520)
+        layout=QtWidgets.QVBoxLayout(dialog)
+        layout.addWidget(QtWidgets.QLabel("已接入工具可调用；研究候选仅查看版本及上游资料。双击组件查看详细状态。"))
+        table=QtWidgets.QTreeWidget();table.setHeaderLabels(["工程菜单","组件","调用状态","本机包版本","锁定源码"]);layout.addWidget(table)
+        for r in catalog():
+            item=QtWidgets.QTreeWidgetItem([r["menu"],r["title"],"已接入" if r["command"] else "研究 / HOLD",r["installed"] or "—",r["commit"][:12]])
+            item.setData(0,QtCore.Qt.ItemDataRole.UserRole,r["name"]);table.addTopLevelItem(item)
+        for i in range(5):table.resizeColumnToContents(i)
+        table.itemDoubleClicked.connect(lambda item,col:self.upstream_detail(item.data(0,QtCore.Qt.ItemDataRole.UserRole)))
+        close=QtWidgets.QPushButton("关闭");close.clicked.connect(dialog.accept);layout.addWidget(close);dialog.exec()
+    def approved_results(self):
+        from biosoft_agent_jobs import JobStore
+        store=JobStore(self.base/"agent_jobs")
+        key,ok=QtWidgets.QInputDialog.getText(self,"AI计算成果","输入已完成的提案ID")
+        if not ok:return
+        try:
+            job=store.directory(key);store.read(job/"completed.json")
+            root=(job/"result").resolve(strict=True)
+            if not root.is_relative_to(job.resolve()):raise ValueError("invalid result directory")
+            paths=[p for p in itertools.islice(root.rglob("*"),5000) if p.is_file() and p.suffix.lower() in (".glb",".vtk",".vtu") and p.resolve().is_relative_to(root)][:200]
+            if not paths:raise ValueError("没有可显示成果")
+            names=[str(p.relative_to(root)) for p in paths]
+            name,ok=QtWidgets.QInputDialog.getItem(self,"AI计算成果","选择模型或有限元结果",names,0,False)
+            if ok:self.load_result(root/name)
+        except Exception as e:QtWidgets.QMessageBox.warning(self,"AI计算成果",str(e))
