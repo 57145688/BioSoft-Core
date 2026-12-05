@@ -110,3 +110,8 @@ def tet_visual(p,i):
     from biosoft_fe_postprocess import postprocess
     return postprocess(i["mesh"],i["solution"],**p)
 OPERATIONS["tet_visual"]=(tet_visual,"1")
+
+def polyline(p,i):
+    from biosoft_construction import polyline as build
+    return _registered(p,i,build)
+OPERATIONS["polyline"]=(polyline,"1")
