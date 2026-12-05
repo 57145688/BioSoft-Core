@@ -160,7 +160,7 @@ class Workbench(QtWidgets.QMainWindow,CommandMixin):
             return
         if self.auto_result is not None:
             p=self.auto_result;self.auto_result=None
-            try:self.load_result(p);self.statusBar().showMessage("BRep generation and result load complete")
+            try:self.load_result(p);self.statusBar().showMessage("Calculation and result load complete")
             except Exception as e:self.log.appendPlainText(str(e));self.statusBar().showMessage("Result load failed")
             return
         self.next_step()
