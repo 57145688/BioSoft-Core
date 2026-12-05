@@ -5,7 +5,7 @@ from pathlib import Path
 def inventory(folder):
     root=Path(folder).resolve(strict=True)
     if not root.is_dir():raise ValueError("result directory required")
-    records=[];routes={}
+    records=[];routes={};total=0
     candidates=list(root.glob("*.glb"))+list(root.glob("*/*.glb"))
     if len(candidates)>64:raise ValueError("too many candidate models")
     for f in sorted(candidates):
@@ -17,9 +17,11 @@ def inventory(folder):
             data=json.loads(report.read_text(encoding="utf-8"))
             a=data["artifacts"][f.name]
             if data["status"]!="PASS" or data["glb_units"]!="m":continue
+            if total+f.stat().st_size>256_000_000:raise RuntimeError('result snapshot size limit exceeded')
             raw=f.read_bytes()
             if raw[:4]!=b"glTF" or len(raw)!=a["size_bytes"] or hashlib.sha256(raw).hexdigest()!=a["sha256"]:continue
         except (OSError,ValueError,KeyError,TypeError):continue
+        total+=len(raw)
         key=f"R{len(records)+1:03d}"; model=f"/models/{key}.glb"; meta=f"/models/{key}.json"
         records.append({"id":key,"name":f.relative_to(root).as_posix(),"parts":[{"url":model,"color":"#75b5a0"}],"report":meta})
         routes[model]=(raw,"model/gltf-binary")
