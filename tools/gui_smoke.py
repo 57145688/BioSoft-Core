@@ -4,6 +4,7 @@ import tempfile
 from pathlib import Path
 from studio import Studio,CORE
 from node_editor import NodeEditor
+from material_lab import MaterialLab
 
 def main():
     with tempfile.TemporaryDirectory() as d:
@@ -22,6 +23,9 @@ def main():
             connect(ed.doc,ed.selected,"outline","outline")
             validate_graph(ed.doc)
             root.update_idletasks();ed.destroy()
+            lab=MaterialLab(root);root.update_idletasks()
+            assert lab.result and abs(lab.result["results"][-1]["reaction_n"]-4.375)<1e-9
+            lab.destroy()
             print("GUI SMOKE PASS: Studio, menus, tabs, node canvas and typed connection")
         finally:root.destroy()
 if __name__=="__main__":main()
