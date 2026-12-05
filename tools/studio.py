@@ -7,6 +7,7 @@ CORE=Path(__file__).resolve().parents[1]
 ROOT=CORE.parent
 sys.path.insert(0,str(CORE))
 import biosoft_workspace as workspace
+from node_editor import NodeEditor
 import json
 BG="#e9eef4"; NAV="#213247"; INK="#182b40"; ACC="#166b91"
 class Studio:
@@ -72,7 +73,8 @@ class Studio:
         self.heading(self.graph_tab,"节点设计执行","通过已注册操作执行 JSON 设计图，输出各节点结果及指纹。")
         self.field(self.graph_tab,"设计图 JSON",self.graph,self.open_graph)
         self.button(self.graph_tab,"执行设计图",self.run_graph,True).pack(anchor="w",pady=8)
-        ttk.Label(self.graph_tab,text="图形化连线编辑、求解器联调：尚未集成。",wraplength=420).pack(anchor="w",pady=10)
+        self.button(self.graph_tab,"打开可视化节点编辑器",self.edit_graph).pack(anchor="w",pady=5)
+        ttk.Label(self.graph_tab,text="节点可拖动，连接通过类型化端口选择；求解器联调尚未集成。",wraplength=420).pack(anchor="w",pady=10)
         self.heading(examples,"专业算例","调用独立仓库的本地生成脚本。")
         self.button(examples,"BR-001  五瓣仿生花",lambda:self.example("BioRobot-Studio","BR-001")).pack(anchor="w",pady=8)
         self.button(examples,"HB-001  分层合成试样",lambda:self.example("HumanBio-Studio","HB-001")).pack(anchor="w",pady=8)
@@ -109,7 +111,7 @@ class Studio:
     def menus(self):
         bar=tk.Menu(self.root)
         groups=[("文件",[("新建工作区  Ctrl+N",self.new_project),("打开工作区  Ctrl+O",self.open_project),("保存工作区  Ctrl+S",self.save_project),("另存为",lambda:self.save_project(True)),("导入轮廓",self.open_outline),("打开设计图",self.open_graph),("选择输出目录",self.choose_output),("退出",self.close)]),
-                ("设计",[("轮廓与骨架",lambda:self.pipeline("outline")),("执行设计图  F5",self.run_graph)]),
+                ("设计",[("轮廓与骨架",lambda:self.pipeline("outline")),("执行设计图  F5",self.run_graph),("可视化节点编辑器",self.edit_graph)]),
                 ("制造",[("凹模与平盖",lambda:self.pipeline("fabrication"))]),
                 ("专业",[("BR-001",lambda:self.example("BioRobot-Studio","BR-001")),("HB-001",lambda:self.example("HumanBio-Studio","HB-001"))]),
                 ("查看",[("本地三维查看器",self.open_viewer),("输出目录",self.open_output)]),
@@ -202,6 +204,13 @@ class Studio:
             if not src.is_file():raise ValueError("轮廓文件不存在")
             self.launch([str(CORE/"tools"/(kind+"_cli.py")),str(src),"--scale-mm",str(scale),"--thickness-mm",str(thickness),"--output",str(self.fresh(kind))],kind)
         except Exception as e:messagebox.showerror("输入错误",str(e))
+    def edit_graph(self):
+        if self.running:return
+        editor=None
+        try:
+            editor=NodeEditor(self.root,self.graph.get(),self.graph.set)
+        except Exception as e:
+            messagebox.showerror("节点编辑器",str(e))
     def run_graph(self):
         src=Path(self.graph.get()).resolve()
         if not src.is_file():messagebox.showerror("输入错误","设计图不存在");return
