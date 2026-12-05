@@ -49,10 +49,10 @@ class Studio:
         ttk.Label(left,text="工程导航",font=("Microsoft YaHei UI",12,"bold")).pack(anchor="w",pady=(0,8))
         tree=ttk.Treeview(left,show="tree",selectmode="browse",height=18);tree.pack(fill="both",expand=True)
         self.nav={}
-        for parent,title,items in [("core","公共计算内核",[("outline","轮廓与骨架"),("fabrication","模具设计"),("graph","节点设计图")]),("robot","BioRobot Studio",[("br","BR-001 仿生花")]),("human","HumanBio Studio · 本地",[("hb","HB-001 合成试样")]),("review","校核与结果",[("qa","自动回归测试"),("view","三维查看器"),("out","输出目录")])]:
+        for parent,title,items in [("core","公共计算内核",[("outline","轮廓与骨架"),("fabrication","模具设计"),("graph","节点设计图")]),("robot","BioRobot Studio",[("br","BR-001 仿生花"),("br2","BR-002 仿生章鱼腕")]),("human","HumanBio Studio · 本地",[("hb","HB-001 合成试样")]),("review","校核与结果",[("qa","自动回归测试"),("view","三维查看器"),("out","输出目录")])]:
             tree.insert("","end",iid=parent,text=title,open=True)
             for key,label in items:tree.insert(parent,"end",iid=key,text=label)
-        self.nav={"outline":lambda:self.tabs.select(self.design_tab),"fabrication":lambda:self.tabs.select(self.design_tab),"graph":lambda:self.tabs.select(self.graph_tab),"br":lambda:self.example("BioRobot-Studio","BR-001"),"hb":lambda:self.example("HumanBio-Studio","HB-001"),"qa":self.qa,"view":self.open_viewer,"out":self.open_output}
+        self.nav={"outline":lambda:self.tabs.select(self.design_tab),"fabrication":lambda:self.tabs.select(self.design_tab),"graph":lambda:self.tabs.select(self.graph_tab),"br":lambda:self.example("BioRobot-Studio","BR-001"),"br2":lambda:self.example("BioRobot-Studio","BR-002"),"hb":lambda:self.example("HumanBio-Studio","HB-001"),"qa":self.qa,"view":self.open_viewer,"out":self.open_output}
         tree.bind("<Double-1>",lambda e:self.navigate(tree.selection()))
         ttk.Label(left,text="双击打开工作区或运行任务").pack(anchor="w",pady=8)
         self.tabs=ttk.Notebook(center);self.tabs.pack(fill="both",expand=True)
@@ -79,6 +79,7 @@ class Studio:
         ttk.Label(self.graph_tab,text="节点可拖动，连接通过类型化端口选择；求解器联调尚未集成。",wraplength=420).pack(anchor="w",pady=10)
         self.heading(examples,"专业算例","调用独立仓库的本地生成脚本。")
         self.button(examples,"BR-001  五瓣仿生花",lambda:self.example("BioRobot-Studio","BR-001")).pack(anchor="w",pady=8)
+        self.button(examples,"BR-002  仿生章鱼腕",lambda:self.example("BioRobot-Studio","BR-002")).pack(anchor="w",pady=8)
         self.button(examples,"HB-001  分层合成试样",lambda:self.example("HumanBio-Studio","HB-001")).pack(anchor="w",pady=8)
         ttk.Label(examples,text="私有模型仅在本机生成；网页查看器默认不开放私有模型。",wraplength=400).pack(anchor="w",pady=8)
         ttk.Label(right,text="项目属性",font=("Microsoft YaHei UI",12,"bold")).pack(anchor="w",pady=(0,10))
@@ -116,7 +117,7 @@ class Studio:
                 ("设计",[("轮廓与骨架",lambda:self.pipeline("outline")),("执行设计图  F5",self.run_graph),("可视化节点编辑器",self.edit_graph)]),
                 ("材料",[("材料试样与拟合",self.open_material_lab)]),
                 ("制造",[("凹模与平盖",lambda:self.pipeline("fabrication"))]),
-                ("专业",[("BR-001",lambda:self.example("BioRobot-Studio","BR-001")),("HB-001",lambda:self.example("HumanBio-Studio","HB-001"))]),
+                ("专业",[("BR-001",lambda:self.example("BioRobot-Studio","BR-001")),("BR-002 仿生章鱼腕",lambda:self.example("BioRobot-Studio","BR-002")),("HB-001",lambda:self.example("HumanBio-Studio","HB-001"))]),
                 ("查看",[("公开算例三维查看",self.open_viewer),("查看最近计算结果",self.view_last_result),("打开结果目录进行三维查看",self.choose_result),("输出目录",self.open_output)]),
                 ("工具",[("自动回归测试",self.qa)]),
                 ("帮助",[("关于",lambda:messagebox.showinfo("关于 BioSoft","BioSoft Design Studio V0.5 Preview\n本地研发候选版；非正式制造放行。"))])]
