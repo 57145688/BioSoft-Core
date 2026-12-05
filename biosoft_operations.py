@@ -34,3 +34,32 @@ def implicit_mesh(p,i):
     from biosoft_sdf_mesh import reconstruct
     return reconstruct(i["field"],p["lower_mm"],p["upper_mm"],p["pitch_mm"])
 OPERATIONS={k:(v,"1") for k,v in {"outline":outline,"skeleton":axis,"body":body,"mold":mold,"material_fit":material,"network_check":network,"implicit":implicit,"implicit_mesh":implicit_mesh}.items()}
+
+def _registered(p,i,fn):
+    if i:raise ValueError("operation input slots mismatch")
+    return fn(**p)
+def sealed_gas(p,i):
+    from biosoft_pneumatic import sealed_chamber
+    return _registered(p,i,sealed_chamber)
+def gas_response(p,i):
+    from biosoft_pneumatic import chamber_response
+    return _registered(p,i,chamber_response)
+def rotary_load(p,i):
+    from biosoft_drive import static_rotary_load
+    return _registered(p,i,static_rotary_load)
+def spring_joint(p,i):
+    from biosoft_drive import spring_joint as solve
+    return _registered(p,i,solve)
+def coupon(p,i):
+    if set(i)!={"material"}:raise ValueError("operation input slots mismatch")
+    from biosoft_coupon_solver import solve_displacement_coupon
+    return solve_displacement_coupon(shear_pa=i["material"]["shear_pa"],**p)
+def tendon_length(p,i):
+    from biosoft_tendon import path_length_mm
+    if i:raise ValueError("operation input slots mismatch")
+    return {"length_mm":path_length_mm(p["points"])}
+def tendon_drum(p,i):
+    if set(i)!={"path"}:raise ValueError("operation input slots mismatch")
+    from biosoft_tendon import drum_motion
+    return drum_motion(current_mm=i["path"]["length_mm"],**p)
+OPERATIONS.update({k:(v,"1") for k,v in {"sealed_gas":sealed_gas,"gas_response":gas_response,"rotary_load":rotary_load,"spring_joint":spring_joint,"coupon":coupon,"tendon_length":tendon_length,"tendon_drum":tendon_drum}.items()})
