@@ -5,6 +5,8 @@ SLOTS={"outline":{},"skeleton":{"outline":"outline"},"body":{"outline":"outline"
 DEFAULTS={"outline":{"points":[[0,0],[60,0],[60,20],[0,20]]},"skeleton":{"pitch_mm":0.5},"body":{"thickness_mm":5},"mold":{"thickness_mm":5,"border_mm":5,"floor_mm":3},"material_fit":{"samples":[[1,0],[1.2,12638.8889],[1.5,26388.8889]]},"network_check":{"network":{"nodes":[],"connections":[]}}}
 SLOTS.update({"implicit":{},"implicit_mesh":{"field":"implicit"}})
 DEFAULTS.update({"implicit":{"spec":{"op":"sphere","center":[0,0,0],"radius":10}},"implicit_mesh":{"lower_mm":[-12,-12,-12],"upper_mm":[12,12,12],"pitch_mm":1}})
+SLOTS.update({"sealed_gas":{},"gas_response":{},"rotary_load":{},"spring_joint":{},"coupon":{"material":"material_fit"},"tendon_length":{},"tendon_drum":{"path":"tendon_length"}})
+DEFAULTS.update({"sealed_gas":{"p0_abs_pa":101325,"v0_m3":0.00001,"v1_m3":0.000012},"gas_response":{"initial_abs_pa":101325,"supply_abs_pa":121325,"volume_m3":0.00001,"conductance_kg_s_pa":1e-10,"duration_s":1,"steps":100},"rotary_load":{"force_n":20,"arm_mm":50,"angle_rad":1.5707963267948966,"efficiency":0.8,"margin":1.5},"spring_joint":{"angle_rad":0.5,"neutral_rad":0,"stiffness_nm_rad":2},"coupon":{"length_mm":100,"area_mm2":100,"displacement_mm":50},"tendon_length":{"points":[[0,0,0],[3,4,0],[3,4,12]]},"tendon_drum":{"reference_mm":15,"radius_mm":5,"tension_n":20}})
 def validate_graph(doc,complete=True):
     nodes=doc["nodes"]
     if not isinstance(nodes,list) or not 1<=len(nodes)<=100:raise ValueError("1–100 nodes required")
