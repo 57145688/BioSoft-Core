@@ -41,6 +41,7 @@ class CommandMixin(UpstreamMixin):
             ("NurbsCurve","NURBS 曲线参数与预览",self.nurbs_curve,None),
             ("MeshExchange","VTK → VTU 网格转换",self.mesh_exchange,None),
             ("SfePyBenchmark","SfePy 非线性基准计算",self.sfepy_benchmark,None),
+            ("SfePyResults","SfePy 多阶段结果回放",self.open_nonlinear_results,None),
             ("Upstreams","开源组件与流程",self.upstream_catalog,None),
             ("AIResults","已批准的 AI 计算成果",self.approved_results,None),
             ("AIReview","AI提案审查与批准",self.review_ai_proposal,None),
@@ -65,7 +66,7 @@ class CommandMixin(UpstreamMixin):
             ("实体",["Box","Cylinder","Sphere","Cone","BooleanUnion","BooleanDifference","BooleanIntersection","Graph"]),
             ("网格",["Mesh","Points","MeshExchange"]),
             ("标注",["Bounds"]),("变换",["Move","Rotate"]),
-            ("分析",["Bounds","SectionX","SectionY","SectionZ","Displacement","ResetDeform"]),
+            ("分析",["Bounds","SectionX","SectionY","SectionZ","Displacement","ResetDeform","SfePyResults"]),
             ("制造",[]),("求解",["Run","SfePyBenchmark"]),("工具",["Graph","Results","AIReview","AIResults","AIHelp","Upstreams","Help"]),
             ("窗口",[]),("帮助",["Help","About"])]
         self.menuBar().clear()
@@ -89,7 +90,7 @@ class CommandMixin(UpstreamMixin):
         self.workflow_menu=flow
         stages={}
         self.workflow_stages=stages
-        for number,title,keys in ((1,"设计与参数",["NurbsCurve","Graph"]),(2,"几何建模",["Box","Cylinder","Move","Rotate","BooleanUnion","BooleanDifference"]),(3,"功能结构",[]),(4,"网格与求解",["Mesh","MeshExchange","Run","SfePyBenchmark"]),(5,"制造设计",[]),(6,"后处理与交换",["Displacement","SectionZ","FourViews","Export3DM"]),(7,"AI 变更与校核",["AIReview","AIResults","Upstreams"])):
+        for number,title,keys in ((1,"设计与参数",["NurbsCurve","Graph"]),(2,"几何建模",["Box","Cylinder","Move","Rotate","BooleanUnion","BooleanDifference"]),(3,"功能结构",[]),(4,"网格与求解",["Mesh","MeshExchange","Run","SfePyBenchmark"]),(5,"制造设计",[]),(6,"后处理与交换",["Displacement","SectionZ","FourViews","Export3DM","SfePyResults"]),(7,"AI 变更与校核",["AIReview","AIResults","Upstreams"])):
             stage=flow.addMenu(f"{number:02d} {title}");stages[number]=stage
             for key in keys:stage.addAction(self.actions[key])
         for key,t in self.tasks.items():
