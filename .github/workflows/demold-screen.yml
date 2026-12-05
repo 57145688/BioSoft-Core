@@ -1,0 +1,23 @@
+name: Mold Undercut Screening
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'biosoft_demold.py'
+      - 'tools/demold_cli.py'
+      - 'tools/demold_smoke.py'
+      - 'requirements-demold.txt'
+      - '.github/workflows/demold-screen.yml'
+permissions:
+  contents: read
+jobs:
+  screen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-demold.txt
+      - run: python tools/demold_smoke.py
