@@ -1,0 +1,158 @@
+"""Rhino-inspired command registry, menus and toolbars for the real local workbench."""
+import datetime,json
+from pathlib import Path
+from PySide6 import QtCore,QtGui,QtWidgets
+
+class CommandMixin:
+    def install_commands(self):
+        self.actions={}
+        # A single registry powers the menus, toolbars and command line.
+        def add(key,label,fn,shortcut=None):
+            a=QtGui.QAction(label,self);a.setObjectName(key);a.triggered.connect(lambda checked=False:fn())
+            if shortcut:a.setShortcut(QtGui.QKeySequence(shortcut))
+            self.actions[key]=a
+        for key,label,fn,shortcut in (
+            ("Open","打开计算成果",self.open_result,"Ctrl+O"),
+            ("Reload","重新读取模型",self.reload_result,"Ctrl+R"),
+            ("Clear","关闭当前模型",self.clear_result,None),
+            ("Export3DM","导出 3DM 网格",self.export_3dm,None),
+            ("ExportImage","导出视窗截图",self.save_view,None),
+            ("Exit","退出",self.close,"Ctrl+Q"),
+            ("CopyReport","复制属性报告",lambda:QtWidgets.QApplication.clipboard().setText(self.props.toPlainText()),"Ctrl+Shift+C"),
+            ("Fit","缩放至模型",self.fit,"F"),
+            ("Perspective","透视图",self.iso,None),
+            ("Top","俯视图",self.top,None),("Front","正视图",self.front,None),("Right","右视图",self.right,None),
+            ("FourViews","四视图",self.four_views,None),
+            ("Shaded","着色",lambda:self.mode.setCurrentText("Surface"),None),
+            ("Mesh","网格边线",lambda:self.mode.setCurrentText("Mesh"),None),
+            ("Wireframe","线框",lambda:self.mode.setCurrentText("Wireframe"),None),
+            ("Points","节点",lambda:self.mode.setCurrentText("Points"),None),
+            ("Displacement","位移云图",lambda:self.mode.setCurrentText("Displacement"),None),
+            ("Bounds","模型尺寸与统计",self.model_statistics,None),
+            ("SectionX","X 向截面",lambda:self.section("x"),None),
+            ("SectionY","Y 向截面",lambda:self.section("y"),None),
+            ("SectionZ","Z 向截面",lambda:self.section("z"),None),
+            ("ResetDeform","恢复真实位移比例",lambda:self.scale.setValue(1),None),
+            ("Run","执行当前专业任务",self.run,"F5"),
+            ("Graph","参数化节点设计",self.open_graph,None),
+            ("Results","成果浏览器",self.browse_results,None),
+            ("Help","命令帮助",self.command_help,"F1"),
+            ("About","关于",lambda:QtWidgets.QMessageBox.information(self,"BioSoft","Rhino-inspired research workbench | OCCT / Qt / VTK / NodeGraphQt. Not production qualified."),None),
+        ):add(key,label,fn,shortcut)
+        for key,label,kind,params in (
+            ("Box","长方体","box",[("长 mm",20),("宽 mm",20),("高 mm",20)]),
+            ("Cylinder","圆柱体","cylinder",[("半径 mm",10),("高度 mm",30)]),
+            ("Sphere","球体","sphere",[("半径 mm",10)]),
+            ("Cone","圆锥台","cone",[("底半径 mm",10),("顶半径 mm",3),("高度 mm",30)])
+        ):add(key,label,lambda k=kind,p=params:self.primitive_dialog(k,p))
+        # Menu sections follow CAD task groups, not a clone of Rhino assets.
+        groups=[
+            ("文件",["Open","Reload","Clear","Export3DM","ExportImage","Exit"]),
+            ("编辑",["CopyReport"]),
+            ("视图",["Fit","Perspective","Top","Front","Right","FourViews","Shaded","Wireframe","Points"]),
+            ("曲线",["Graph"]),("曲面",[]),
+            ("实体",["Box","Cylinder","Sphere","Cone","Graph"]),
+            ("网格",["Mesh","Points"]),
+            ("标注",["Bounds"]),("变换",[]),
+            ("分析",["Bounds","SectionX","SectionY","SectionZ","Displacement","ResetDeform"]),
+            ("制造",[]),("求解",["Run"]),("工具",["Graph","Results","Help"]),
+            ("窗口",[]),("帮助",["Help","About"])]
+        self.menuBar().clear()
+        menus={}
+        for title,keys in groups:
+            m=self.menuBar().addMenu(title);menus[title]=m
+            for key in keys:m.addAction(self.actions[key])
+        # Domain-specific tasks share the same executable task dispatch.
+        for key,t in self.tasks.items():
+            name="制造" if "制造" in t["group"] or "BioSkin" in t["group"] else "求解" if "有限元" in t["group"] else "实体"
+            cmd="Task_"+key
+            add(cmd,t["label"],lambda k=key:self.run_named(k))
+            menus[name].addAction(self.actions[cmd])
+        for title,labels in {"曲线":["NURBS 控制点编辑","曲线裁剪与连接"],"曲面":["放样与扫掠","曲面缝合与修剪"],"变换":["精确实体移动 / 旋转 / 缩放"],"制造":["脱模 / 工艺放行（未验收）"]}.items():
+            for label in labels:
+                a=menus[title].addAction(label+" · 待集成");a.setEnabled(False)
+        for d in self.findChildren(QtWidgets.QDockWidget):menus["窗口"].addAction(d.toggleViewAction())
+        top=self.addToolBar("标准工具");top.setObjectName("StandardTools")
+        for k in ("Open","Reload","Export3DM","Graph","Run","Fit","FourViews"):top.addAction(self.actions[k])
+        side=QtWidgets.QToolBar("建模 / 分析",self);side.setObjectName("ModelingTools")
+        self.addToolBar(QtCore.Qt.ToolBarArea.LeftToolBarArea,side)
+        for k in ("Box","Cylinder","Sphere","Cone","Mesh","Bounds","SectionX","SectionY","SectionZ"):side.addAction(self.actions[k])
+        menus["窗口"].addAction(top.toggleViewAction());menus["窗口"].addAction(side.toggleViewAction())
+        command=QtWidgets.QWidget();row=QtWidgets.QHBoxLayout(command);row.setContentsMargins(6,2,6,2)
+        row.addWidget(QtWidgets.QLabel("Command:"))
+        self.command=QtWidgets.QLineEdit();self.command.setPlaceholderText("Fit / Box / Graph / Mesh / FourViews / Help")
+        self.command.setCompleter(QtWidgets.QCompleter(sorted(self.actions),self.command))
+        self.command.returnPressed.connect(self.dispatch_command);row.addWidget(self.command,1)
+        b=QtWidgets.QPushButton("执行");b.clicked.connect(self.dispatch_command);row.addWidget(b)
+        self.dock("命令行",command,QtCore.Qt.DockWidgetArea.TopDockWidgetArea)
+        self.statusBar().showMessage("LOCAL | CAD mm / result m | Research preview")
+    def dispatch_command(self):
+        key=self.command.text().strip()
+        found=next((a for k,a in self.actions.items() if k.lower()==key.lower()),None)
+        if found is None or not found.isEnabled():self.statusBar().showMessage("Unknown or unavailable command: "+key);return
+        self.command.clear();found.trigger()
+    def command_help(self):
+        QtWidgets.QMessageBox.information(self,"Commands","\n".join(k+" — "+a.text() for k,a in self.actions.items()))
+    def run_named(self,key):
+        if self.proc.state()!=QtCore.QProcess.ProcessState.NotRunning or self.pending:return
+        iterator=QtWidgets.QTreeWidgetItemIterator(self.tree)
+        while iterator.value():
+            item=iterator.value()
+            if item.data(0,QtCore.Qt.ItemDataRole.UserRole)==key:
+                self.tree.setCurrentItem(item);self.select(item);self.run();return
+            iterator+=1
+    def clear_result(self):
+        self.original=None;self.mesh=None;self.source=None
+        self.plot.clear();self.plot.add_axes();self.plot.render();self.props.clear()
+    def reload_result(self):
+        if self.source is not None:
+            try:self.load_result(self.source)
+            except Exception as e:QtWidgets.QMessageBox.warning(self,"Reload",str(e))
+    def save_view(self):
+        p,_=QtWidgets.QFileDialog.getSaveFileName(self,"Save viewport","","PNG (*.png)")
+        if p:
+            try:self.plot.screenshot(p)
+            except Exception as e:QtWidgets.QMessageBox.warning(self,"Screenshot",str(e))
+    def model_statistics(self):
+        if self.mesh is None:return
+        m=self.mesh; b=m.bounds
+        info={"scope":"display mesh; not exact BRep dimensions; undeformed geometry","points":int(self.original.n_points),"cells":int(self.original.n_cells),"size_mm":[float((self.original.bounds[2*i+1]-self.original.bounds[2*i])*1000) for i in range(3)]}
+        self.props.setPlainText(json.dumps(info,indent=2));return info
+    def section(self,axis):
+        if self.mesh is None:return
+        cut=self.mesh.slice(normal=axis)
+        if cut.n_cells==0:return
+        from pyvistaqt import QtInteractor
+        dialog=QtWidgets.QDialog(self);dialog.setWindowTitle("Section "+axis.upper()+" | display mesh");dialog.resize(850,620)
+        layout=QtWidgets.QVBoxLayout(dialog);plot=QtInteractor(dialog,auto_update=False);layout.addWidget(plot.interactor)
+        plot.set_background("#e7edf2");plot.add_mesh(cut,color="#498d9b",show_edges=True);plot.enable_parallel_projection()
+        getattr(plot,"view_"+{"x":"yz","y":"xz","z":"xy"}[axis])();plot.reset_camera();plot.render()
+        layout.addWidget(QtWidgets.QLabel("Read-only section at mesh center; current display deformation scale."))
+        dialog.finished.connect(lambda _:plot.close());dialog.exec()
+    def browse_results(self):
+        root=(self.base/self.tasks[self.current]["output"] if self.current else self.base/"outputs").resolve()
+        if not root.is_relative_to(self.base) or not root.is_dir():QtWidgets.QMessageBox.information(self,"Results","No local results yet.");return
+        import itertools
+        paths=[p for p in itertools.islice(root.rglob("*"),10000) if p.is_file() and p.suffix.lower() in (".glb",".vtk") and p.resolve().is_relative_to(root)][:200]
+        if not paths:QtWidgets.QMessageBox.information(self,"Results","No GLB / VTK results found.");return
+        name,ok=QtWidgets.QInputDialog.getItem(self,"Results","Select a result",[str(p.relative_to(root)) for p in paths],0,False)
+        if ok:
+            try:self.load_result(root/name)
+            except Exception as e:QtWidgets.QMessageBox.warning(self,"Result",str(e))
+    def primitive_dialog(self,kind,params):
+        if self.proc.state()!=QtCore.QProcess.ProcessState.NotRunning or self.pending:return
+        dialog=QtWidgets.QDialog(self);dialog.setWindowTitle("Create "+kind+" | BRep")
+        layout=QtWidgets.QFormLayout(dialog);fields=[]
+        for label,value in params:
+            w=QtWidgets.QDoubleSpinBox();w.setDecimals(3);w.setRange(.01,1000);w.setValue(value);layout.addRow(label,w);fields.append(w)
+        buttons=QtWidgets.QDialogButtonBox(QtWidgets.QDialogButtonBox.StandardButton.Ok|QtWidgets.QDialogButtonBox.StandardButton.Cancel);buttons.accepted.connect(dialog.accept);buttons.rejected.connect(dialog.reject);layout.addRow(buttons)
+        if dialog.exec()!=QtWidgets.QDialog.DialogCode.Accepted:return
+        self.create_primitive(kind,[w.value() for w in fields])
+    def create_primitive(self,kind,values):
+        if self.proc.state()!=QtCore.QProcess.ProcessState.NotRunning or self.pending:return
+        core=Path(__file__).resolve().parent
+        out=self.base/"outputs"/"primitives"/datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        self.auto_result=out/(kind+".glb")
+        self.log.clear();self.proc.setWorkingDirectory(str(core))
+        self.proc.start(sys.executable if False else __import__("sys").executable,["-u",str(core/"biosoft_cad_primitives.py"),kind,*map(str,values),"--output",str(out)])
+        self.statusBar().showMessage("Generating exact BRep "+kind)
