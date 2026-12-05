@@ -1,0 +1,6 @@
+# V0.7 analytical material and actuation increment
+Core first. Two domain Studios remain unchanged. Existing V0.6 P52 PASS is operator-reported; see P52_V06_EVIDENCE_20261205.md.
+New nodes: sealed_gas, gas_response, rotary_load, spring_joint, coupon (material_fit input), tendon_length, tendon_drum (tendon_length input).
+Use tools/design_cli.py examples/actuation_demo.json --output <new-directory>. The existing node editor lists typed slots from biosoft_graph_document, so new nodes are exposed without a separate UI registry. Interactive testing remains pending.
+Gas: absolute pressure Pa and prescribed volume m3, ideal gas isothermal; fixed-volume response uses linear bidirectional conductance, not compressible valve flow. Drive: static moment screening and linear torsion spring. Tendon: straight-segment path with constant-radius drum. Material: uniaxial analytical coupon using fitted shear modulus, not FEM. No hardware signals, pressure ratings, material certification or dynamic coupling.
+Verification: seven new analytical unit tests plus two graph/CLI tests. Actual test results must be read from CI before marking verified. V0.7 remaining: material model library, coupled chamber/deformation, assembly-dependent routing and drive dynamics. Rhino-inspired UI acceptance remains in UI_WORKBENCH_REQUIREMENTS.md. External solver adapters remain HOLD.
