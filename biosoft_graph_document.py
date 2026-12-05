@@ -11,6 +11,8 @@ SLOTS.update({"assembly_tree":{},"routed_tendon":{"assembly":"assembly_tree"},"r
 DEFAULTS.update({"assembly_tree":{"joints":[{"id":"hinge","parent":"world","offset_mm":[0,0,0],"axis":[0,0,1],"limits_rad":[-1.57,1.57]}],"positions":{"hinge":0.5}},"routed_tendon":{"anchors":[{"frame":"world","point_mm":[0,20,0]},{"frame":"hinge","point_mm":[30,0,0]}]},"routed_drum":{"reference_mm":36.05551275463989,"radius_mm":5,"tension_n":10},"material_record":{"identifier":"synthetic_coupon","revision":"1","source":"synthetic uniaxial benchmark; not measured","density_kg_m3":1000}})
 SLOTS["coupled_equilibrium"]={"material":"material_record"}
 DEFAULTS["coupled_equilibrium"]={"initial_abs_pa":120000,"initial_volume_m3":0.00001,"piston_area_mm2":100,"coupon_length_mm":100,"coupon_area_mm2":100,"max_extension_mm":50}
+SLOTS.update({"tet_box":{},"linear_material":{},"tet_traction":{"mesh":"tet_box","material":"linear_material"}})
+DEFAULTS.update({"tet_box":{"size_mm":[100,20,10],"divisions":[2,2,1]},"linear_material":{"record":{"id":"linear_coupon","revision":"1","model":"linear_elastic","parameters":{"young_pa":1000000,"poisson":0.3,"density_kg_m3":1000},"source":"synthetic analytical benchmark","qualification":"research_only"}},"tet_traction":{"traction_pa":10000}})
 def validate_graph(doc,complete=True):
     nodes=doc["nodes"]
     if not isinstance(nodes,list) or not 1<=len(nodes)<=100:raise ValueError("1–100 nodes required")
