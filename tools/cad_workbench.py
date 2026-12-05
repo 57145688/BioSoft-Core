@@ -1,4 +1,4 @@
-"""Tk desktop candidate: shared scene, four real projections of computed Tet4 mesh."""
+"""Tk desktop candidate: shared scene, four real projections of computed geometry."""
 import tkinter as tk
 from tkinter import ttk,filedialog,messagebox
 import json,sys,math
@@ -6,9 +6,9 @@ from pathlib import Path
 CORE=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(CORE))
 from biosoft_scene import Scene
-from biosoft_view_projection import project
+from biosoft_view_projection import project,new_camera,navigate
 
-OPS={"tet_box","linear_material","tet_traction","tet_visual"}
+OPS={"tet_box","linear_material","tet_traction","tet_visual","outline","skeleton","body","mold","material_fit","implicit","implicit_mesh"}
 VIEWS=("Top","Perspective","Front","Right")
 
 
@@ -17,8 +17,9 @@ class Workbench:
         self.root=root;root.title("BioSoft | CAD Workbench candidate");root.geometry("1260x820")
         self.scene=Scene(graph=json.loads((CORE/"examples/tet_traction_demo.json").read_text()))
         self.saved=self.scene.snapshot();self.maximized=None
+        self.cameras={n:new_camera() for n in VIEWS};self.drag=None;self.geometry=[]
         bar=ttk.Frame(root);bar.pack(fill="x",padx=6,pady=5)
-        for title,fn in (("Open",self.open),("Save As",self.save),("Calculate",self.calculate),("Undo",lambda:self.command({"op":"undo"})),("Redo",lambda:self.command({"op":"redo"})),("Fit",self.redraw)):
+        for title,fn in (("Open",self.open),("Save As",self.save),("Calculate",self.calculate),("Undo",lambda:self.command({"op":"undo"})),("Redo",lambda:self.command({"op":"redo"})),("Fit",self.fit)):
             ttk.Button(bar,text=title,command=fn).pack(side="left",padx=2)
         self.pane=ttk.Panedwindow(root,orient="horizontal");self.pane.pack(fill="both",expand=True)
         self.stage=ttk.Frame(self.pane);self.pane.add(self.stage,weight=4)
@@ -31,6 +32,15 @@ class Workbench:
             c=tk.Canvas(f,bg="#c7cbd1",highlightthickness=0);c.pack(fill="both",expand=True)
             c.bind("<Configure>",lambda e:self.redraw())
             c.bind("<Button-1>",lambda e,c=c:self.pick(c))
+            c.bind("<MouseWheel>",lambda e,n=name:self.wheel(n,e.delta/120))
+            c.bind("<Button-4>",lambda e,n=name:self.wheel(n,1))
+            c.bind("<Button-5>",lambda e,n=name:self.wheel(n,-1))
+            c.bind("<ButtonPress-3>",lambda e,n=name:self.start_drag(n,e,"pan"))
+            c.bind("<B3-Motion>",self.move_drag)
+            c.bind("<ButtonPress-2>",lambda e,n=name:self.start_drag(n,e,"orbit" if n=="Perspective" else "pan"))
+            c.bind("<B2-Motion>",self.move_drag)
+            c.bind("<ButtonRelease-2>",lambda e:self.end_drag())
+            c.bind("<ButtonRelease-3>",lambda e:self.end_drag())
             self.views[name]=(f,c)
         for i in range(2):self.stage.rowconfigure(i,weight=1);self.stage.columnconfigure(i,weight=1)
         ttk.Label(self.panel,text="Objects / layers").pack(anchor="w")
@@ -47,7 +57,7 @@ class Workbench:
         self.entry=ttk.Entry(row);self.entry.pack(side="left",fill="x",expand=True);self.entry.bind("<Return>",self.enter)
         self.entry.bind("<Escape>",lambda e:self.entry.delete(0,"end"))
         ttk.Button(row,text="Execute",command=self.enter).pack(side="left")
-        ttk.Label(root,text="mm | Local | Tet4 wireframe candidate | No manufacturing release").pack(anchor="w",padx=6)
+        ttk.Label(root,text="mm | Local | Wheel zoom · Right drag pan · Middle drag orbit | Research only").pack(anchor="w",padx=6)
         root.protocol("WM_DELETE_WINDOW",self.close)
         self.calculate()
     def message(self,s):
@@ -74,6 +84,9 @@ class Workbench:
             label="hidden" if not state["visible"] else "locked" if state["locked"] else "stale" if k in self.scene.stale else "ready"
             self.tree.insert("","end",iid=k,text=k,values=(layer,label))
         if sel:self.tree.selection_set(sel)
+        try:self.geometry=self.scene.display_geometry()
+        except Exception as e:
+            self.geometry=[];self.message("DISPLAY ERROR: "+str(e))
         self.show_properties();self.redraw()
     def show_properties(self):
         d=self.scene.snapshot();n=next((n for n in d["graph"]["nodes"] if n["id"]==self.scene.selection),None)
@@ -95,14 +108,23 @@ class Workbench:
             if self.maximized is None:f.grid(row=i//2,column=i%2,sticky="nsew",padx=1,pady=1)
             elif n==name:f.grid(row=0,column=0,rowspan=2,columnspan=2,sticky="nsew")
         self.redraw()
+    def fit(self):
+        self.cameras={n:new_camera() for n in VIEWS};self.redraw()
+    def wheel(self,name,steps):
+        self.cameras[name]=navigate(self.cameras[name],"zoom",steps);self.redraw()
+    def start_drag(self,name,event,action):
+        self.drag=(name,event.x,event.y,action)
+    def move_drag(self,event):
+        if self.drag is None:return
+        name,x,y,action=self.drag
+        self.cameras[name]=navigate(self.cameras[name],action,event.x-x,event.y-y)
+        self.drag=(name,event.x,event.y,action);self.redraw()
+    def end_drag(self):
+        self.drag=None
     def redraw(self):
         if not hasattr(self,"tree"):return
-        objects=[]
-        for k,v in self.scene.results().items():
-            if not self.scene.visible(k) or not isinstance(v,dict):continue
-            if v.get("representation")=="tet4":objects.append((k,v["nodes_mm"],v["elements"]))
-            elif "display_nodes_mm" in v and "elements" in v:objects.append((k,v["display_nodes_mm"],v["elements"]))
-        allpts=[p for _,points,_ in objects for p in points]
+        objects=self.geometry
+        allpts=[p for _,rec in objects for p in rec["points_mm"]]
         if allpts:
             lo=[min(p[i] for p in allpts) for i in range(3)];hi=[max(p[i] for p in allpts) for i in range(3)]
             center=[(a+b)/2 for a,b in zip(lo,hi)];extent=math.dist(lo,hi)
@@ -110,14 +132,20 @@ class Workbench:
         for name,(f,c) in self.views.items():
             c.delete("all");w=c.winfo_width();h=c.winfo_height()
             if w<10 or h<10:continue
+            cam=self.cameras[name]
             for x in range(0,w,25):c.create_line(x,0,x,h,fill="#b4bac2")
             for y in range(0,h,25):c.create_line(0,y,w,y,fill="#b4bac2")
-            scale=.8*min(w,h)/max(extent,1e-9)
-            for k,points,cells in objects:
-                xy=[(w/2+x*scale,h/2-y*scale) for x,y in project(points,name,center,extent)]
-                edges={tuple(sorted((a,b))) for t in cells for i,a in enumerate(t) for b in t[i+1:]}
-                for a,b in edges:c.create_line(*xy[a],*xy[b],fill="#db8b21" if k==self.scene.selection else "#39596e",width=2 if k==self.scene.selection else 1,tags=("obj:"+k,))
+            scale=.8*min(w,h)/max(extent,1e-9)*cam["zoom"]
+            for k,rec in objects:
+                xy=[(w/2+cam["pan"][0]+x*scale,h/2+cam["pan"][1]-y*scale) for x,y in project(rec["points_mm"],name,center,extent,cam["azimuth"],cam["elevation"])]
+                color="#db8b21" if k==self.scene.selection else "#39596e"
+                for a,b in rec["edges"]:c.create_line(*xy[a],*xy[b],fill=color,width=2 if k==self.scene.selection else 1,tags=("obj:"+k,))
             if not objects:c.create_text(w/2,h/2,text="No current visible mesh; Calculate",fill="#44515d")
+            else:
+                labels=sorted(set(r["representation"] for _,r in objects))
+                text=" / ".join(labels)
+                if any(r["sampled"] for _,r in objects):text+=" | sampled edges"
+                c.create_text(8,h-8,anchor="sw",text=text,fill="#344555")
     def confirm(self):
         return self.scene.snapshot()==self.saved or messagebox.askyesno("Unsaved scene","Discard unsaved scene changes?")
     def close(self):
@@ -132,7 +160,7 @@ class Workbench:
             d=json.loads(p.read_text(encoding="utf-8"))
             candidate=Scene(document=d) if d.get("schema")=="biosoft.scene/1" else Scene(graph=d)
             candidate.calculate(OPS)
-            self.scene=candidate;self.saved=candidate.snapshot();self.refresh()
+            self.scene=candidate;self.saved=candidate.snapshot();self.refresh();self.fit()
         except Exception as e:self.message("ERROR: "+str(e))
     def save(self):
         path=filedialog.asksaveasfilename(defaultextension=".json")
