@@ -2,14 +2,18 @@
 import tkinter as tk
 from tkinter import ttk,filedialog,messagebox
 from pathlib import Path
-import json,os,tempfile
+import json,os,tempfile,copy
 from biosoft_graph_document import SLOTS,new_node,connect,validate_graph
 
 class NodeEditor(tk.Toplevel):
-    def __init__(self,parent,path,on_saved):
-        source=Path(path)
-        if source.stat().st_size>2_000_000:raise ValueError("graph too large")
-        doc=json.loads(source.read_text(encoding="utf-8"));validate_graph(doc,False)
+    def __init__(self,parent,path,on_saved,*,document=None,on_applied=None):
+        source=Path(path) if path is not None else None
+        if document is None:
+            if source.stat().st_size>2_000_000:raise ValueError("graph too large")
+            doc=json.loads(source.read_text(encoding="utf-8"))
+        else:doc=copy.deepcopy(document)
+        validate_graph(doc,False)
+        self.on_applied=on_applied
         super().__init__(parent);self.title("BioSoft | 节点设计器");self.geometry("1080x680");self.minsize(760,480)
         self.on_saved=on_saved;self.path=source;self.doc=doc
         self.pos={n["id"]:(30+(i%3)*190,40+(i//3)*105) for i,n in enumerate(self.doc["nodes"])}
@@ -17,7 +21,7 @@ class NodeEditor(tk.Toplevel):
         self.kind=tk.StringVar(value="outline");self.slot=tk.StringVar();self.source=tk.StringVar()
         bar=ttk.Frame(self,padding=8);bar.pack(fill="x")
         ttk.Combobox(bar,textvariable=self.kind,values=list(SLOTS),state="readonly",width=18).pack(side="left")
-        for label,cmd in [("添加节点",self.add),("删除节点",self.delete),("校核",self.check),("另存并应用",self.save)]:
+        for label,cmd in [("添加节点",self.add),("删除节点",self.delete),("校核",self.check),("应用到工作台" if on_applied else "另存并应用",self.save)]:
             ttk.Button(bar,text=label,command=cmd).pack(side="left",padx=4)
         pane=ttk.Panedwindow(self,orient="horizontal");pane.pack(fill="both",expand=True)
         frame=ttk.Frame(pane);panel=ttk.Frame(pane,padding=12);pane.add(frame,weight=4);pane.add(panel,weight=2)
@@ -101,6 +105,8 @@ class NodeEditor(tk.Toplevel):
     def save(self):
         try:
             validate_graph(self.doc)
+            if self.on_applied is not None:
+                self.on_applied(copy.deepcopy(self.doc));self.changed=False;self.destroy();return
             p=filedialog.asksaveasfilename(parent=self,defaultextension=".json",filetypes=[("Design graph","*.json")])
             if not p:return
             target=Path(p);temp=None
