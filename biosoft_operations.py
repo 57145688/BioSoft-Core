@@ -63,3 +63,22 @@ def tendon_drum(p,i):
     from biosoft_tendon import drum_motion
     return drum_motion(current_mm=i["path"]["length_mm"],**p)
 OPERATIONS.update({k:(v,"1") for k,v in {"sealed_gas":sealed_gas,"gas_response":gas_response,"rotary_load":rotary_load,"spring_joint":spring_joint,"coupon":coupon,"tendon_length":tendon_length,"tendon_drum":tendon_drum}.items()})
+
+def assembly_tree(p,i):
+    from biosoft_assembly_tree import solve_tree
+    return _registered(p,i,solve_tree)
+def routed_tendon(p,i):
+    if set(i)!={"assembly"}:raise ValueError("operation input slots mismatch")
+    from biosoft_assembly_tree import world_path
+    from biosoft_tendon import path_length_mm
+    points=world_path(i["assembly"],p["anchors"])
+    return {"points_mm":points,"length_mm":path_length_mm(points)}
+def routed_drum(p,i):
+    if set(i)!={"path"}:raise ValueError("operation input slots mismatch")
+    from biosoft_tendon import drum_motion
+    return drum_motion(current_mm=i["path"]["length_mm"],**p)
+def material_record(p,i):
+    if set(i)!={"fit"}:raise ValueError("operation input slots mismatch")
+    from biosoft_material_library import from_fit
+    return from_fit(i["fit"],**p)
+OPERATIONS.update({k:(v,"1") for k,v in {"assembly_tree":assembly_tree,"routed_tendon":routed_tendon,"routed_drum":routed_drum,"material_record":material_record}.items()})
