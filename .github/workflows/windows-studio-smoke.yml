@@ -1,0 +1,25 @@
+name: Windows Studio Smoke
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'tools/studio.py'
+      - 'tools/node_editor.py'
+      - 'tools/gui_smoke.py'
+      - 'biosoft_graph_document.py'
+      - 'biosoft_workspace.py'
+      - 'Launch_BioSoft.cmd'
+      - '.github/workflows/windows-studio-smoke.yml'
+permissions:
+  contents: read
+jobs:
+  desktop-smoke:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m compileall -q tools biosoft_graph_document.py biosoft_workspace.py
+      - run: python tools/gui_smoke.py
