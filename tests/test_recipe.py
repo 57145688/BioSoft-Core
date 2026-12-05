@@ -36,16 +36,19 @@ class RecipeTests(unittest.TestCase):
         with self.assertRaises(ValueError):dual_recipe("ds10","ef30",1000,1000,51)
     def test_fitting_and_graph(self):
         d=recipe("ds10",100);samples=[[x,neo_hookean_nominal(x,25000)] for x in (1,1.2,1.5)]
-        r=fit_recipe_material(d,samples,"coupon","1","synthetic test fixture only",1070)
+        identity={"grade_id":"ds10","grade_revision":"2026-12-06","batch_mass_g":100,"softener_parts":0}
+        r=fit_recipe_material(d,samples,"coupon","1","synthetic test fixture only",1070,identity)
         self.assertAlmostEqual(r["material"]["parameters"]["shear_pa"],25000)
         self.assertEqual(r["material"]["qualification"],"research_only")
-        with self.assertRaises(ValueError):fit_recipe_material(d,samples,"coupon","1","",1070)
+        with self.assertRaises(ValueError):fit_recipe_material(d,samples,"coupon","1","",1070,identity)
         graph={"nodes":[{"id":"mix","op":"silicone_recipe","parameters":{"grade_id":"ds10","mass_g":100}},
-        {"id":"fit","op":"recipe_fit","inputs":{"recipe":"mix"},"parameters":{"samples":samples,"identifier":"coupon","revision":"1","test_source":"synthetic fixture","measured_density_kg_m3":1070}}]}
+        {"id":"fit","op":"recipe_fit","inputs":{"recipe":"mix"},"parameters":{"samples":samples,"identifier":"coupon","revision":"1","test_source":"synthetic fixture","measured_density_kg_m3":1070,"tested_recipe":identity}}]}
         s=Scene(graph=graph);s.calculate()
         s.apply({"op":"set_parameter","id":"mix","name":"mass_g","value":200})
-        self.assertEqual(s.stale,{"mix","fit"});s.calculate()
-        self.assertEqual(s.results()["fit"]["recipe"]["batch_mass_g"],200)
+        self.assertEqual(s.stale,{"mix","fit"})
+        with self.assertRaises(ValueError):s.calculate()
+        s.undo();s.calculate()
+        self.assertEqual(s.results()["fit"]["recipe"]["batch_mass_g"],100)
     def test_cli_and_compile(self):
         with tempfile.TemporaryDirectory() as d:
             out=Path(d)/"out"
