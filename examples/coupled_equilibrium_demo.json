@@ -1,0 +1,52 @@
+{
+  "nodes": [
+    {
+      "id": "fit",
+      "op": "material_fit",
+      "parameters": {
+        "samples": [
+          [
+            1,
+            0
+          ],
+          [
+            1.2,
+            12638.888888888885
+          ],
+          [
+            1.5,
+            26388.88888888889
+          ]
+        ]
+      }
+    },
+    {
+      "id": "material",
+      "op": "material_record",
+      "inputs": {
+        "fit": "fit"
+      },
+      "parameters": {
+        "identifier": "synthetic_coupon",
+        "revision": "1",
+        "source": "synthetic uniaxial benchmark",
+        "density_kg_m3": 1000
+      }
+    },
+    {
+      "id": "equilibrium",
+      "op": "coupled_equilibrium",
+      "inputs": {
+        "material": "material"
+      },
+      "parameters": {
+        "initial_abs_pa": 120000,
+        "initial_volume_m3": 0.00001,
+        "piston_area_mm2": 100,
+        "coupon_length_mm": 100,
+        "coupon_area_mm2": 100,
+        "max_extension_mm": 50
+      }
+    }
+  ]
+}
