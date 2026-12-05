@@ -25,7 +25,9 @@ def main():
     parser.add_argument("--port", type=int, default=8766)
     parser.add_argument("--include-private", action="store_true")
     args = parser.parse_args()
-    paths = routes(args.include_private)
+    if args.include_private:
+        parser.error('Private models require the offline result_viewer.py and explicitly selected output directory')
+    paths = routes(False)
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             if self.headers.get("Host") not in (f"127.0.0.1:{args.port}", f"localhost:{args.port}"):
