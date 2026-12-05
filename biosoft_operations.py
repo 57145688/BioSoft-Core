@@ -103,3 +103,10 @@ def tet_traction(p,i):
     from biosoft_tet_solver import solve_traction
     return solve_traction(i["mesh"],i["material"],**p)
 OPERATIONS.update({k:(v,"1") for k,v in {"tet_box":tet_box,"linear_material":linear_material,"tet_traction":tet_traction}.items()})
+OPERATIONS["tet_traction"]=(tet_traction,"2")
+
+def tet_visual(p,i):
+    if set(i)!={"mesh","solution"}:raise ValueError("operation input slots mismatch")
+    from biosoft_fe_postprocess import postprocess
+    return postprocess(i["mesh"],i["solution"],**p)
+OPERATIONS["tet_visual"]=(tet_visual,"1")
