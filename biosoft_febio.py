@@ -18,6 +18,10 @@ def build_deck(problem):
     add(control,"analysis","STATIC")
     add(control,"time_steps",10)
     add(control,"step_size",0.1)
+    # FEBio 4.13 requires an explicit solver property in Control.
+    solver=add(control,"solver",type="solid")
+    add(solver,"max_refs",15)
+    add(solver,"qn_method",type="BFGS")
     material=add(add(root,"Material"),"material",id="1",name="coupon",type="isotropic elastic")
     add(material,"density",m["density_kg_m3"]*1e-12)
     add(material,"E",m["young_pa"]*1e-6)
