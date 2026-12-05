@@ -40,6 +40,7 @@ class CommandMixin(UpstreamMixin):
             ("Results","成果浏览器",self.browse_results,None),
             ("NurbsCurve","NURBS 曲线参数与预览",self.nurbs_curve,None),
             ("MeshExchange","VTK → VTU 网格转换",self.mesh_exchange,None),
+            ("SfePyBenchmark","SfePy 非线性基准计算",self.sfepy_benchmark,None),
             ("Upstreams","开源组件与流程",self.upstream_catalog,None),
             ("AIResults","已批准的 AI 计算成果",self.approved_results,None),
             ("AIReview","AI提案审查与批准",self.review_ai_proposal,None),
@@ -65,7 +66,7 @@ class CommandMixin(UpstreamMixin):
             ("网格",["Mesh","Points","MeshExchange"]),
             ("标注",["Bounds"]),("变换",["Move","Rotate"]),
             ("分析",["Bounds","SectionX","SectionY","SectionZ","Displacement","ResetDeform"]),
-            ("制造",[]),("求解",["Run"]),("工具",["Graph","Results","AIReview","AIResults","AIHelp","Upstreams","Help"]),
+            ("制造",[]),("求解",["Run","SfePyBenchmark"]),("工具",["Graph","Results","AIReview","AIResults","AIHelp","Upstreams","Help"]),
             ("窗口",[]),("帮助",["Help","About"])]
         self.menuBar().clear()
         menus={}
@@ -84,11 +85,17 @@ class CommandMixin(UpstreamMixin):
             add(key,r["title"]+(" · 接入状态" if r["command"] else " · 研究 / HOLD"),lambda n=r["name"]:self.upstream_detail(n))
             menus[r["menu"]].addAction(self.actions[key])
         flow=menus["工具"].addMenu("工程工作流程")
-        for title,keys in (("01 设计与参数",["NurbsCurve","Graph","Box","Cylinder"]),("02 几何编辑",["Move","Rotate","BooleanUnion","BooleanDifference"]),("03 网格与求解",["Mesh","MeshExchange","Run"]),("04 后处理与交换",["Displacement","SectionZ","FourViews","Export3DM"]),("05 AI 变更与校核",["AIReview","AIResults","Upstreams"])):
-            stage=flow.addMenu(title)
+        stages={}
+        for number,title,keys in ((1,"设计与参数",["NurbsCurve","Graph"]),(2,"几何建模",["Box","Cylinder","Move","Rotate","BooleanUnion","BooleanDifference"]),(3,"功能结构",[]),(4,"网格与求解",["Mesh","MeshExchange","Run","SfePyBenchmark"]),(5,"制造设计",[]),(6,"后处理与交换",["Displacement","SectionZ","FourViews","Export3DM"]),(7,"AI 变更与校核",["AIReview","AIResults","Upstreams"])):
+            stage=flow.addMenu(f"{number:02d} {title}");stages[number]=stage
             for key in keys:stage.addAction(self.actions[key])
         for key,t in self.tasks.items():
-            flow.addAction(self.actions["Task_"+key])
+            group=t["group"]
+            number=5 if "制造" in group or "BioSkin" in group else 4 if "有限元" in group else 3 if "功能" in group else 2
+            stages[number].addAction(self.actions["Task_"+key])
+        for number in (3,5):
+            if not stages[number].actions():
+                a=stages[number].addAction("当前工作区无对应专业任务");a.setEnabled(False)
         for title,labels in {"曲线":["NURBS 控制点编辑","曲线裁剪与连接"],"曲面":["放样与扫掠","曲面缝合与修剪"],"变换":["精确实体缩放"],"制造":["脱模 / 工艺放行（未验收）"]}.items():
             for label in labels:
                 a=menus[title].addAction(label+" · 待集成");a.setEnabled(False)
@@ -209,7 +216,8 @@ class CommandMixin(UpstreamMixin):
         self.statusBar().showMessage("Editing verified STEP: "+op)
 
     def ai_help(self):
-        QtWidgets.QMessageBox.information(self,"BioSoft AI / MCP","Use a separate, operator-configured local MCP host.\nWorkspace: "+str(self.base/"agent_jobs")+"\nServer: tools/biosoft_agent_mcp.py --workspace <workspace>\nAI proposes; local operator reviews exact graph and approves; AI executes once.\nNo unrestricted shell access or device control. See docs/AI_DESIGN_AGENT.md.")
+        script=next((self.base/name for name in ("biorobot_agent.py","humanbio_agent.py") if (self.base/name).is_file()),Path(__file__).resolve().parent/"tools/biosoft_agent_mcp.py")
+        QtWidgets.QMessageBox.information(self,"BioSoft AI / MCP","本地 MCP 服务（需单独配置客户端）。\nWorkspace: "+str(self.base/"agent_jobs")+"\nServer: "+str(script)+" --workspace <workspace>\nAI 提案、人工确认后执行一次。\n无任意命令或设备控制。")
     def review_ai_proposal(self):
         from biosoft_agent_jobs import JobStore,digest
         try:
