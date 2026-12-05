@@ -83,6 +83,15 @@ class NurbsDialog(QtWidgets.QDialog):
             except Exception as e:QtWidgets.QMessageBox.warning(self,"导出",str(e))
 
 class UpstreamMixin:
+    def demold_results(self):
+        path,_=QtWidgets.QFileDialog.getOpenFileName(self,"选择分型筛查报告",str(self.base/"examples/BR-002/outputs/demold"),"Demold report (demold_report.json)")
+        if path:
+            try:self.show_demold_results(path)
+            except Exception as e:QtWidgets.QMessageBox.warning(self,"制造筛查",str(e))
+    def show_demold_results(self,path):
+        from biosoft_qt_demold import DemoldDialog
+        if getattr(self,"demold_window",None) is not None and self.demold_window.isVisible():self.demold_window.close()
+        self.demold_window=DemoldDialog(self,path);self.demold_window.show()
     def step_fea(self):
         if self.proc.state()!=QtCore.QProcess.ProcessState.NotRunning or self.pending:return
         if self.source is None or self.source.suffix.lower()!=".glb":
