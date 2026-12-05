@@ -17,5 +17,5 @@ def main():
     bb=shape.bounding_box()
     if min(bb.size.X,bb.size.Y,bb.size.Z)<1 or max(bb.size.X,bb.size.Y,bb.size.Z)>300:raise ValueError("benchmark geometry outside size envelope")
     if a.displacement_mm/getattr(bb.size,a.fixed_axis.upper())>.01:raise ValueError("small displacement only")
-    solve_step(a.step,a.output,a.size_mm,a.young_pa,a.poisson,a.displacement_mm)
+    solve_step(a.step,a.output,a.size_mm,a.young_pa,a.poisson,a.displacement_mm,a.fixed_axis,a.displacement_axis)
 if __name__=="__main__":main()
