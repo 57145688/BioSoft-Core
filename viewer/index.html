@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BioSoft Local Geometry Viewer</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#111b25;color:#e3edf4;font:14px system-ui}header{padding:16px 22px;border-bottom:1px solid #344655}main{display:grid;grid-template-columns:minmax(0,1fr) 320px;height:calc(100vh - 72px)}#stage{position:relative;min-height:320px}canvas{display:block;width:100%;height:100%}aside{padding:16px;overflow:auto;border-left:1px solid #344655}select,button{background:#243746;color:#fff;padding:8px;border:1px solid #526879;border-radius:5px;margin:4px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}#status{position:absolute;top:12px;left:12px;pointer-events:none}small{color:#a9bac9}@media(max-width:700px){main{display:block;height:auto}#stage{height:55vh}aside{border:0}}
+</style>
+<header><strong>BioSoft | Local geometry workspace</strong><br><small>只读CAD预览 · 本地模型 · 单位 m · 非制造放行</small></header>
+<main><section id="stage"><div id="status">Loading viewer…</div></section><aside><label>算例 <select id="case"></select></label><button id="reset">复位视角</button><div id="layers"></div><h3>几何报告</h3><pre id="report"></pre><small>鼠标拖动旋转，滚轮缩放，右键平移。模型不上传。前端库从外部 CDN 加载；离线及私有环境请先审查并本地化依赖。</small></aside></main>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+const $=id=>document.getElementById(id);
+const stage=$('stage'), status=$('status');
+const scene=new THREE.Scene(); scene.background=new THREE.Color('#182632');
+const cam=new THREE.PerspectiveCamera(45,1,.0001,100);
+const renderer=new THREE.WebGLRenderer({antialias:true}); renderer.setPixelRatio(Math.min(devicePixelRatio,2));stage.appendChild(renderer.domElement);
+const controls=new OrbitControls(cam,renderer.domElement); controls.enableDamping=true;
+scene.add(new THREE.HemisphereLight(0xffffff,0x526477,2));
+const light=new THREE.DirectionalLight(0xffffff,2);light.position.set(1,2,3);scene.add(light);
+const group=new THREE.Group();scene.add(group);const loader=new GLTFLoader();
+let generation=0;
+function fit(){const box=new THREE.Box3().setFromObject(group);if(box.isEmpty())return;const center=box.getCenter(new THREE.Vector3()), size=box.getSize(new THREE.Vector3()).length();controls.target.copy(center);cam.position.copy(center).add(new THREE.Vector3(1,-1,1).normalize().multiplyScalar(Math.max(size*1.8,.01)));cam.up.set(0,0,1);cam.near=Math.max(size/10000,.00001);cam.far=Math.max(size*100,1);cam.updateProjectionMatrix();controls.update();}
+function clear(){for(const obj of [...group.children]){group.remove(obj);obj.traverse(n=>{if(n.isMesh){n.geometry.dispose();for(const m of [].concat(n.material))m.dispose();}});}}
+async function select(model){const ticket=++generation;clear();$('layers').replaceChildren();$('report').textContent='';status.textContent='加载模型…';try{for(const part of model.parts){const gltf=await loader.loadAsync(part.url);if(ticket!==generation)return;const obj=gltf.scene;obj.traverse(n=>{if(n.isMesh)n.material=new THREE.MeshStandardMaterial({color:part.color,roughness:.62});});group.add(obj);const label=document.createElement('label'), cb=document.createElement('input');cb.type='checkbox';cb.checked=true;cb.onchange=()=>obj.visible=cb.checked;label.append(cb,part.url.split('/').pop());$('layers').append(label,document.createElement('br'));}fit();status.textContent=model.id+' · '+model.name;const r=await fetch(model.report);if(!r.ok)throw Error('报告读取失败 '+r.status);const data=await r.json();if(ticket===generation)$('report').textContent=JSON.stringify(data,null,2);}catch(e){if(ticket===generation)status.textContent=String(e);}}
+new ResizeObserver(()=>{const w=stage.clientWidth,h=stage.clientHeight;renderer.setSize(w,h,false);cam.aspect=w/Math.max(h,1);cam.updateProjectionMatrix();}).observe(stage);
+renderer.setAnimationLoop(()=>{controls.update();renderer.render(scene,cam);});$('reset').onclick=fit;
+try{const r=await fetch('/manifest.json');if(!r.ok)throw Error('Manifest error');const models=await r.json();for(const m of models){const o=document.createElement('option');o.value=m.id;o.textContent=m.id+' '+m.name;$('case').append(o);}$('case').onchange=()=>select(models.find(m=>m.id===$('case').value));await select(models[0]);}catch(e){status.textContent=String(e);}
+</script></html>
