@@ -1,0 +1,25 @@
+name: Source Preview Package
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'tools/build_source_preview.py'
+      - '.github/workflows/source-preview.yml'
+permissions:
+  contents: read
+jobs:
+  source-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python tools/build_source_preview.py --output dist/BioSoft-1.0-rc-source.zip
+      - run: python -m zipfile -t dist/BioSoft-1.0-rc-source.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BioSoft-1.0-rc-source
+          path: dist/
+          retention-days: 7
