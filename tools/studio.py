@@ -9,6 +9,7 @@ sys.path.insert(0,str(CORE))
 import biosoft_workspace as workspace
 from node_editor import NodeEditor
 from material_lab import MaterialLab
+from recipe_lab import RecipeLab
 import json
 BG="#e9eef4"; NAV="#213247"; INK="#182b40"; ACC="#166b91"
 class Studio:
@@ -115,7 +116,7 @@ class Studio:
         bar=tk.Menu(self.root)
         groups=[("文件",[("新建工作区  Ctrl+N",self.new_project),("打开工作区  Ctrl+O",self.open_project),("保存工作区  Ctrl+S",self.save_project),("另存为",lambda:self.save_project(True)),("导出便携工程",self.export_archive),("恢复便携工程",self.restore_archive),("导入轮廓",self.open_outline),("打开设计图",self.open_graph),("选择输出目录",self.choose_output),("退出",self.close)]),
                 ("设计",[("轮廓与骨架",lambda:self.pipeline("outline")),("执行设计图  F5",self.run_graph),("可视化节点编辑器",self.edit_graph)]),
-                ("材料",[("材料试样与拟合",self.open_material_lab)]),
+                ("材料",[("材料试样与拟合",self.open_material_lab),("多硬度硅胶配方",lambda:RecipeLab(self.root))]),
                 ("制造",[("凹模与平盖",lambda:self.pipeline("fabrication"))]),
                 ("专业",[("BR-001",lambda:self.example("BioRobot-Studio","BR-001")),("BR-002 仿生章鱼腕",lambda:self.example("BioRobot-Studio","BR-002")),("HB-001",lambda:self.example("HumanBio-Studio","HB-001"))]),
                 ("查看",[("公开算例三维查看",self.open_viewer),("查看最近计算结果",self.view_last_result),("打开结果目录进行三维查看",self.choose_result),("输出目录",self.open_output)]),
