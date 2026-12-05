@@ -2,6 +2,7 @@
 import math
 from biosoft_tet_mesh import box_mesh,sub,cross,dot,determinant
 from biosoft_material_library import validate_material
+from biosoft_fe_postprocess import mesh_digest
 
 def constitutive(young_mpa,nu):
     lam=young_mpa*nu/((1+nu)*(1-2*nu));mu=young_mpa/(2*(1+nu))
@@ -80,7 +81,7 @@ def solve_traction(mesh,material,traction_pa):
     exact=[v for p in pts for v in (traction_pa/E*p[0],-nu*traction_pa/E*p[1],-nu*traction_pa/E*p[2])]
     values=u+residual+[v for row in stress for v in row]
     if not all(math.isfinite(v) for v in values):raise ValueError("nonfinite FE result")
-    return {"solver":"internal_tet4_linear_elastic","material_id":m["id"],"material_revision":m["revision"],
+    return {"solver":"internal_tet4_linear_elastic","mesh_sha256":mesh_digest(mesh),"material_id":m["id"],"material_revision":m["revision"],
         "node_count":len(pts),"element_count":len(edata),"displacements_mm":[u[i:i+3] for i in range(0,n,3)],
         "element_stress_pa":stress,"stress_order":["xx","yy","zz","xy","yz","xz"],
         "loaded_face_mean_ux_mm":mean,"analytical_ux_mm":ref,
