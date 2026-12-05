@@ -2,15 +2,16 @@
 import tkinter as tk
 from tkinter import ttk,filedialog,messagebox
 from pathlib import Path
-import json,copy
+import json,os,tempfile
 from biosoft_graph_document import SLOTS,new_node,connect,validate_graph
 
 class NodeEditor(tk.Toplevel):
     def __init__(self,parent,path,on_saved):
+        source=Path(path)
+        if source.stat().st_size>2_000_000:raise ValueError("graph too large")
+        doc=json.loads(source.read_text(encoding="utf-8"));validate_graph(doc,False)
         super().__init__(parent);self.title("BioSoft | 节点设计器");self.geometry("1080x680");self.minsize(760,480)
-        self.on_saved=on_saved;self.path=Path(path)
-        if self.path.stat().st_size>2_000_000:raise ValueError("graph too large")
-        self.doc=json.loads(self.path.read_text(encoding="utf-8"));validate_graph(self.doc,False)
+        self.on_saved=on_saved;self.path=source;self.doc=doc
         self.pos={n["id"]:(30+(i%3)*190,40+(i//3)*105) for i,n in enumerate(self.doc["nodes"])}
         self.selected=None;self.drag=None;self.changed=False
         self.kind=tk.StringVar(value="outline");self.slot=tk.StringVar();self.source=tk.StringVar()
@@ -102,7 +103,14 @@ class NodeEditor(tk.Toplevel):
             validate_graph(self.doc)
             p=filedialog.asksaveasfilename(parent=self,defaultextension=".json",filetypes=[("Design graph","*.json")])
             if not p:return
-            Path(p).write_text(json.dumps(self.doc,ensure_ascii=False,indent=2,allow_nan=False),encoding="utf-8")
+            target=Path(p);temp=None
+            try:
+                with tempfile.NamedTemporaryFile(mode="w",encoding="utf-8",dir=target.parent,delete=False) as f:
+                    temp=Path(f.name);json.dump(self.doc,f,ensure_ascii=False,indent=2,allow_nan=False)
+                    f.flush();os.fsync(f.fileno())
+                os.replace(temp,target)
+            finally:
+                if temp is not None and temp.exists():temp.unlink()
             self.path=Path(p);self.changed=False;self.on_saved(str(self.path));self.destroy()
         except Exception as e:messagebox.showerror("保存失败",str(e),parent=self)
     def close(self):
