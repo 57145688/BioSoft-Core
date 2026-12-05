@@ -9,9 +9,11 @@ import numpy as np
 import pyvista as pv
 from pyvistaqt import QtInteractor
 
-class Workbench(QtWidgets.QMainWindow):
+from biosoft_qt_commands import CommandMixin
+
+class Workbench(QtWidgets.QMainWindow,CommandMixin):
     def __init__(self,title,base,tasks):
-        super().__init__();self.base=Path(base).resolve();self.tasks=tasks;self.pending=[];self.current=None;self.mesh=None;self.source=None;self.original=None
+        super().__init__();self.base=Path(base).resolve();self.tasks=tasks;self.pending=[];self.current=None;self.mesh=None;self.source=None;self.original=None;self.auto_result=None
         self.setWindowTitle(title+" | Qt/VTK research preview");self.resize(1440,900)
         self.setStyleSheet("QMainWindow,QWidget{background:#f0f3f6;color:#243649} QToolBar{background:#dfe7ee;border:0;padding:5px} QMenuBar{background:#dfe7ee} QDockWidget::title{background:#d9e3eb;padding:7px} QPushButton,QComboBox,QDoubleSpinBox{background:white;border:1px solid #a4b5c3;padding:6px} QTreeWidget,QPlainTextEdit{background:white;border:1px solid #c9d3db} QStatusBar{background:#dfe7ee}")
         center=QtWidgets.QWidget();layout=QtWidgets.QVBoxLayout(center);layout.setContentsMargins(4,4,4,4)
@@ -21,7 +23,7 @@ class Workbench(QtWidgets.QMainWindow):
         for label,fn in (("Open result",self.open_result),("Run task",self.run),("Fit",self.fit),("Perspective",self.iso),("Top",self.top),("Front",self.front),("Right",self.right),("Four views",self.four_views),("Export 3DM",self.export_3dm)):
             toolbar.addAction(label,fn)
         toolbar.addSeparator()
-        self.mode=QtWidgets.QComboBox();self.mode.addItems(["Surface","Mesh","Displacement"]);self.mode.currentTextChanged.connect(self.render_mesh);toolbar.addWidget(self.mode)
+        self.mode=QtWidgets.QComboBox();self.mode.addItems(["Surface","Mesh","Wireframe","Points","Displacement"]);self.mode.currentTextChanged.connect(self.render_mesh);toolbar.addWidget(self.mode)
         self.scale=QtWidgets.QDoubleSpinBox();self.scale.setRange(1,1000);self.scale.setValue(1);self.scale.setPrefix("Deform ×");self.scale.valueChanged.connect(self.render_mesh);toolbar.addWidget(self.scale)
         self.tree=QtWidgets.QTreeWidget();self.tree.setHeaderLabels(["Project / task"])
         groups={}
@@ -40,6 +42,7 @@ class Workbench(QtWidgets.QMainWindow):
         for name,items in (("File",[("Open result",self.open_result),("Export Rhino 3DM mesh",self.export_3dm),("Exit",self.close)]),("View",[("Fit",self.fit),("Perspective",self.iso),("Top",self.top),("Front",self.front),("Right",self.right),("Four views",self.four_views)]),("Compute",[("Run selected task",self.run)]),("Design",[("Parametric node graph",self.open_graph)])):
             menu=self.menuBar().addMenu(name)
             for label,fn in items:menu.addAction(label,fn)
+        self.install_commands()
     def dock(self,title,widget,area):
         d=QtWidgets.QDockWidget(title,self);d.setWidget(widget);self.addDockWidget(area,d)
     def select(self,item,previous=None):
@@ -86,6 +89,7 @@ class Workbench(QtWidgets.QMainWindow):
         mode=self.mode.currentText()
         kw={"show_edges":mode=="Mesh","color":"#77a99d","smooth_shading":mode=="Surface","reset_camera":False}
         if mode=="Displacement" and has_u:kw.update(scalars="Displacement (mm)",cmap="turbo",show_scalar_bar=True)
+        if mode in ("Wireframe","Points"):kw.update(style=mode.lower(),smooth_shading=False)
         self.plot.add_mesh(m,**kw);self.mesh=m
         self.plot.camera_position=cam
         self.plot.add_text(f"{self.source.name} | SI coordinates | deformation x{self.scale.value():g}" if has_u else f"{self.source.name} | mesh preview | m",position="upper_left",font_size=10,color="#243649")
@@ -148,9 +152,14 @@ class Workbench(QtWidgets.QMainWindow):
     def read_log(self):self.log.appendPlainText(bytes(self.proc.readAllStandardOutput()).decode("utf-8",errors="replace"))
     def finished(self,code,status):
         self.read_log()
-        if code or status!=QtCore.QProcess.ExitStatus.NormalExit:self.pending=[];self.statusBar().showMessage("Task failed");return
+        if code or status!=QtCore.QProcess.ExitStatus.NormalExit:self.pending=[];self.auto_result=None;self.statusBar().showMessage("Task failed");return
+        if self.auto_result is not None:
+            p=self.auto_result;self.auto_result=None
+            try:self.load_result(p);self.statusBar().showMessage("BRep generation and result load complete")
+            except Exception as e:self.log.appendPlainText(str(e));self.statusBar().showMessage("Result load failed")
+            return
         self.next_step()
-    def process_error(self,error):self.pending=[];self.log.appendPlainText(self.proc.errorString())
+    def process_error(self,error):self.pending=[];self.auto_result=None;self.log.appendPlainText(self.proc.errorString())
     def closeEvent(self,event):
         if self.proc.state()!=QtCore.QProcess.ProcessState.NotRunning:event.ignore();return
         if getattr(self,"four_window",None) is not None:self.four_window.close()
