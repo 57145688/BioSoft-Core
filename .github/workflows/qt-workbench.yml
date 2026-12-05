@@ -6,6 +6,7 @@ on:
       - 'biosoft_qt_workbench.py'
       - 'biosoft_qt_commands.py'
       - 'biosoft_cad_primitives.py'
+      - 'biosoft_cad_edit.py'
       - 'biosoft_qt_graph.py'
       - 'biosoft_rhino_exchange.py'
       - 'tools/qt_workbench_smoke.py'
