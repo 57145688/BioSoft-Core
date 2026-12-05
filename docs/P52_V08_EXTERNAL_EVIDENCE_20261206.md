@@ -12,3 +12,16 @@ Operator supplied native console excerpt: FEBioChem.dll invalid SDK version; FEB
 
 ## FEBio corrected input: actual normal termination
 Operator supplied FEBio 4.13 native console excerpt after Control fix: 10/10 completed steps, 20 equilibrium iterations, 10 stiffness reformations, 20 linear solves, peak memory 20.6 MB, final time 1, explicit NORMAL TERMINATION. Final 18-node displacement record has loaded-end ux 0.0998503984555 mm; reference 0.1 mm; maximum absolute component error 0.0001496015445 mm (0.1496015445% of reference peak), within unchanged 0.001 mm tolerance. Consistent with finite-strain vs infinitesimal-strain material response; not proof of general solver equivalence. Status OPERATOR_REPORTED_NORMAL_TERMINATION_AND_DISPLACEMENT_MATCH. Original report not generated; observed equals-sign separator after Data Record #1 incompatible with strict prior parser. Parser fixed afb7012c9b7fdc9b0550fa7739d5c8631ae9e8f9; real final record transcribed into regression test 9c55246ea94464e8f74a10d5b6be9a96a15306d8. Raw full solver log, exact rerun folder/commit, output file hashes and wrapper status not yet supplied. Re-review existing output or rerun in fresh directory to verify automated report; preserve previous runs. Both actual displacement benchmarks now supported by operator-provided evidence. Stress, reaction, SOFA raw convergence log, full release gates remain HOLD. No tolerance change.
+
+## Automated FEBio displacement gate confirmed
+Operator report: outputs/febio-verified-20261206-074638; wrapper exit 0, native returncode 0, DISPLACEMENT_MATCH_REVIEW_REQUIRED. The parser fix is verified on P52. Artifact inventory (operator-reported SHA256, not independently rehashed):
+| Artifact | Bytes | SHA256 |
+|---|---:|---|
+| benchmark.feb | 4498 | 0bf71b4e22d055cc07b99fe3dfc854911752b1c20d1fc4271b6c5a6ad173421d |
+| benchmark.log | 32268 | 17358200a9c8cca0425a275d88e0a16aaa5a09ca53ed8d6384c44c1c2357b987 |
+| benchmark.xplt | 13938 | 0e974194bcb18d778eb904b99fddee3e91e27c3a4d110d38d1e3396cfdb77086 |
+| console.log | 24936 | 92c50ca97f54e54ad6c735181d8968a3c8213a37eacf17fb6677822f5317e6eb |
+| displacement_review.json | 1879 | 3a7b7ba0491f3c7f476447e4f7362add113771ef0f9610c4c28fcc5aed276b84 |
+| internal_reference.json | 7181 | fec56e4ab7679302b296415028120b5d783f3487bcdf12945f345a733367cb90 |
+| problem.json | 7602 | 99d21dfa4e84ddc47a7b87fe352e24e997e8d4951110f3c06a9c7d3a2320910e |
+Problem and internal reference hashes match earlier SOFA paired run. Latest wrapper status confirms comparison passed; exact review JSON content and rerun HEAD not included in transcript. Parser regression CI 47584159951 SUCCESS (9c55246ea94464e8f74a10d5b6be9a96a15306d8). Milestone: both external engines actual displacement benchmark OPERATOR_REPORTED_PASS; full solver qualification remains HOLD (stress/reaction, SOFA log review, raw evidence audit). Preserve originals. No need to rerun displacement-only benchmark solely to regenerate evidence.
