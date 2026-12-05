@@ -19,6 +19,34 @@ def validate_scene(s):
     json.dumps(s,allow_nan=False)
     return s
 
+# Shared strict command envelope; physical checks remain in the operation kernel.
+COMMAND_FIELDS={
+    "select":({"id"},set()),"undo":(set(),set()),"redo":(set(),set()),
+    "calculate":(set(),set()),"layer_add":({"name"},set()),
+    "layer_state":({"name","property","value"},set()),
+    "node_add":({"node"},{"layer"}),"node_remove":({"id"},set()),
+    "node_connect":({"id","slot","source"},set()),
+    "assign_layer":({"id","layer"},set()),
+    "set_parameter":({"id","name","value"},set()),
+}
+
+def validate_command(command):
+    if not isinstance(command,dict) or not isinstance(command.get("op"),str):
+        raise ValueError("command must be an object with string op")
+    op=command["op"]
+    if op not in COMMAND_FIELDS:raise ValueError("unknown command")
+    required,optional=COMMAND_FIELDS[op]
+    keys=set(command)-{"op"}
+    if not required<=keys or not keys<=required|optional:
+        raise ValueError("missing or unexpected command fields")
+    for key in keys&{"id","name","layer","slot","source","property"}:
+        if key=="id" and op=="select" and command[key] is None:continue
+        if not isinstance(command[key],str) or not command[key]:raise ValueError("invalid command field: "+key)
+    if op=="node_add" and not isinstance(command["node"],dict):raise ValueError("node must be an object")
+    if op=="layer_state" and type(command["value"]) is not bool:raise ValueError("layer state must be boolean")
+    json.dumps(command,allow_nan=False)
+    return op
+
 class Scene:
     def __init__(self,graph=None,document=None):
         if (graph is None)==(document is None):raise ValueError("provide exactly one input")
@@ -56,9 +84,10 @@ class Scene:
         self._undo.append(self._doc);self._undo=self._undo[-20:];self._redo.clear()
         self._invalidate(self._doc,d);self._doc=d;self._refresh_selection()
         return True
-    def apply(self,command):
+    def apply(self,command,allowed_ops=None):
         """Structured commands, one atomic transaction; no eval or arbitrary code."""
-        op=command["op"]
+        op=validate_command(command)
+        if op=="calculate":return self.calculate(allowed_ops)
         if op=="select":self.select(command["id"]);return
         if op=="undo":return self.undo()
         if op=="redo":return self.redo()
