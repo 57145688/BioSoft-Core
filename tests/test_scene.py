@@ -77,3 +77,28 @@ class SceneTests(unittest.TestCase):
             with self.assertRaises(ValueError):s.calculate()
             self.assertEqual(set(s.results()),{"linear_material"})
             self.assertEqual(s.stale,{"tet_box","tet_traction","visual"})
+
+    def test_node_lifecycle(self):
+        s=self.scene
+        s.apply({"op":"node_add","node":{"id":"mesh2","op":"tet_box","parameters":{"size_mm":[120,20,10],"divisions":[2,2,1]}}})
+        before=s.snapshot()
+        with self.assertRaises(ValueError):
+            s.apply({"op":"node_connect","id":"tet_traction","slot":"mesh","source":"linear_material"})
+        self.assertEqual(s.snapshot(),before)
+        s.apply({"op":"node_connect","id":"tet_traction","slot":"mesh","source":"mesh2"})
+        # Visualization must follow the same mesh as the solution.
+        s.apply({"op":"node_connect","id":"visual","slot":"mesh","source":"mesh2"})
+        s.calculate()
+        self.assertAlmostEqual(s.results()["tet_traction"]["loaded_face_mean_ux_mm"],1.2)
+        with self.assertRaises(ValueError):s.apply({"op":"node_remove","id":"mesh2"})
+        s.select("tet_box")
+        s.apply({"op":"node_remove","id":"tet_box"})
+        self.assertIsNone(s.selection)
+        self.assertNotIn("tet_box",s.results())
+        self.assertNotIn("tet_box",s.stale)
+        s.undo()
+        self.assertIn("tet_box",s.stale)
+        s.calculate()
+        s.redo()
+        self.assertNotIn("tet_box",s.results())
+        self.assertNotIn("tet_box",s.stale)
