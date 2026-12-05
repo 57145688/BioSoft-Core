@@ -20,6 +20,9 @@ def brep_preview(shape):
     return wireframe([(v.X,v.Y,v.Z) for v in vertices],faces,"BRep tessellation (0.1 mm)")
 
 def display_records(op,value):
+    if op=="polyline":
+        pts=value["points_mm"]
+        return [wireframe(pts,[(i,i+1) for i in range(len(pts)-1)],"Exact polyline")]
     if op=="tet_box":
         return [wireframe(value["nodes_mm"],value["elements"],"Tet4")]
     if op=="tet_visual":
