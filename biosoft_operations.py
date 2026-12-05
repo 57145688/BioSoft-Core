@@ -82,3 +82,9 @@ def material_record(p,i):
     from biosoft_material_library import from_fit
     return from_fit(i["fit"],**p)
 OPERATIONS.update({k:(v,"1") for k,v in {"assembly_tree":assembly_tree,"routed_tendon":routed_tendon,"routed_drum":routed_drum,"material_record":material_record}.items()})
+
+def coupled_equilibrium(p,i):
+    if set(i)!={"material"}:raise ValueError("operation input slots mismatch")
+    from biosoft_coupled_equilibrium import solve_equilibrium
+    return solve_equilibrium(material=i["material"],**p)
+OPERATIONS["coupled_equilibrium"]=(coupled_equilibrium,"1")
