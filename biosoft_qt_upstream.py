@@ -14,7 +14,7 @@ CATALOG={
     "cadpilot":("编辑","CADPilot",None,"特征和会话管理；源码研究",None),
     "rhinomcp":("工具","RhinoMCP",None,"Rhino 外部接口；需商业软件及单独适配",None),
     "rhino-gh-mcp":("工具","Rhino-GH-MCP",None,"Grasshopper 外部接口；需独立适配",None),
-    "sfepy":("求解","SfePy","sfepy","超弹性求解器基准；独立环境，专业适配尚未放行",None),
+    "sfepy":("求解","SfePy","sfepy","已验证官方超弹性圆柱扭转基准；独立环境，专业适配尚未放行","SfePyBenchmark"),
     "sofa":("求解","SOFA",None,"非线性动力学；源码研究，未连接求解器",None),
     "softrobots":("求解","SoftRobots",None,"柔性驱动仿真；需 SOFA 插件及验证",None),
     "febio":("求解","FEBio",None,"生物力学求解；需运行与许可审查",None),
@@ -83,6 +83,23 @@ class NurbsDialog(QtWidgets.QDialog):
             except Exception as e:QtWidgets.QMessageBox.warning(self,"导出",str(e))
 
 class UpstreamMixin:
+    def sfepy_benchmark(self):
+        """Run only the verified upstream example from a separately provisioned environment."""
+        if self.proc.state()!=QtCore.QProcess.ProcessState.NotRunning or self.pending:return
+        import os
+        env=CORE/".venv-sfepy"
+        python=env/("Scripts/python.exe" if os.name=="nt" else "bin/python")
+        if not python.is_file():
+            QtWidgets.QMessageBox.information(self,"SfePy","请先在独立 .venv-sfepy 环境安装并验收 SfePy 2026.3。\n参考 docs/UPSTREAM_WORKFLOW_MENU.md；不改动主 Qt 环境。")
+            return
+        target=self.base/"outputs"/"solver_benchmarks"/datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        target.mkdir(parents=True,exist_ok=False)
+        self.auto_result=None
+        self.log.clear()
+        self.log.appendPlainText("SfePy 官方超弹性基准；成果目录："+str(target))
+        self.proc.setWorkingDirectory(str(target))
+        self.proc.start(str(python),["-u",str(CORE/"tools/sfepy_benchmark.py")])
+        self.statusBar().showMessage("SfePy benchmark running — not professional model simulation")
     def nurbs_curve(self):
         try:
             d=NurbsDialog(self);d.exec()
