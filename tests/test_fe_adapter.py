@@ -20,6 +20,15 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(float(x.find("./Material/material/E").text),1)
         self.assertAlmostEqual(float(x.find("./Material/material/density").text),1e-9)
         self.assertEqual(len(x.findall("./Boundary/bc")),3)
+    def test_febio_413_control(self):
+        control=ET.fromstring(build_deck(self.p)).find("Control")
+        self.assertEqual(control.findtext("analysis"),"STATIC")
+        self.assertAlmostEqual(int(control.findtext("time_steps"))*float(control.findtext("step_size")),1.0)
+        solver=control.find("solver")
+        self.assertIsNotNone(solver)
+        self.assertEqual(solver.get("type"),"solid")
+        self.assertEqual(solver.findtext("max_refs"),"15")
+        self.assertEqual(solver.find("qn_method").get("type"),"BFGS")
     def test_internal_comparison(self):
         r=solve_traction(self.mesh,self.mat,1000)
         self.assertEqual(compare_displacements(self.p,r["displacements_mm"])["status"],"PASS")
