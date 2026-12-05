@@ -15,6 +15,7 @@ class Studio:
         self.root=root; root.title("BioSoft Design Studio | V0.5 Preview")
         root.geometry("1280x800");root.minsize(940,650)
         self.events=queue.Queue();self.running=False;self.viewer=None
+        self.result_viewer=None;self.last_result=None;self.pending_result=None
         self.input=tk.StringVar(value=str(CORE/"examples/outline_demo.json"))
         self.graph=tk.StringVar(value=str(CORE/"examples/design_graph_demo.json"))
         self.output=tk.StringVar(value=str(CORE/"outputs/studio"))
@@ -114,7 +115,7 @@ class Studio:
                 ("设计",[("轮廓与骨架",lambda:self.pipeline("outline")),("执行设计图  F5",self.run_graph),("可视化节点编辑器",self.edit_graph)]),
                 ("制造",[("凹模与平盖",lambda:self.pipeline("fabrication"))]),
                 ("专业",[("BR-001",lambda:self.example("BioRobot-Studio","BR-001")),("HB-001",lambda:self.example("HumanBio-Studio","HB-001"))]),
-                ("查看",[("本地三维查看器",self.open_viewer),("输出目录",self.open_output)]),
+                ("查看",[("公开算例三维查看",self.open_viewer),("查看最近计算结果",self.view_last_result),("打开结果目录进行三维查看",self.choose_result),("输出目录",self.open_output)]),
                 ("工具",[("自动回归测试",self.qa)]),
                 ("帮助",[("关于",lambda:messagebox.showinfo("关于 BioSoft","BioSoft Design Studio V0.5 Preview\n本地研发候选版；非正式制造放行。"))])]
         for name,items in groups:
@@ -202,7 +203,8 @@ class Studio:
             if not all(math.isfinite(x) and x>0 for x in (scale,thickness)):raise ValueError("参数必须为有限正数")
             src=Path(self.input.get()).resolve()
             if not src.is_file():raise ValueError("轮廓文件不存在")
-            self.launch([str(CORE/"tools"/(kind+"_cli.py")),str(src),"--scale-mm",str(scale),"--thickness-mm",str(thickness),"--output",str(self.fresh(kind))],kind)
+            out=self.fresh(kind)
+            self.launch([str(CORE/"tools"/(kind+"_cli.py")),str(src),"--scale-mm",str(scale),"--thickness-mm",str(thickness),"--output",str(out)],kind,out)
         except Exception as e:messagebox.showerror("输入错误",str(e))
     def edit_graph(self):
         if self.running:return
@@ -214,11 +216,12 @@ class Studio:
     def run_graph(self):
         src=Path(self.graph.get()).resolve()
         if not src.is_file():messagebox.showerror("输入错误","设计图不存在");return
-        self.launch([str(CORE/"tools/design_cli.py"),str(src),"--output",str(self.fresh("graph"))],"设计图")
+        out=self.fresh("graph")
+        self.launch([str(CORE/"tools/design_cli.py"),str(src),"--output",str(out)],"设计图",out)
     def example(self,repo,case):
         p=ROOT/repo/"examples"/case/"generate.py"
         if not p.is_file():messagebox.showerror("缺少专业仓库",str(p));return
-        self.launch([str(p)],case)
+        self.launch([str(p)],case,p.parent/"outputs")
     def qa(self):self.launch(["-m","unittest","discover","-s","tests","-v"],"自动回归")
     def open_output(self):
         p=Path(self.output.get()).resolve();p.mkdir(parents=True,exist_ok=True)
@@ -234,9 +237,28 @@ class Studio:
     def check_viewer(self):
         if self.viewer is None or self.viewer.poll() is not None:messagebox.showerror("查看器","启动失败，请检查端口8766");return
         webbrowser.open("http://127.0.0.1:8766/")
-    def launch(self,args,label):
+    def choose_result(self):
+        p=filedialog.askdirectory(title="选择本地计算结果目录")
+        if p:self.open_result(p)
+    def view_last_result(self):
+        if self.last_result is None:messagebox.showinfo("结果查看","尚无本次会话成功的计算结果");return
+        self.open_result(self.last_result)
+    def open_result(self,p):
+        from biosoft_result_index import inventory
+        try:
+            if not (CORE/"viewer/node_modules/three/package.json").is_file():raise ValueError("请先运行 Setup_Viewer.ps1 安装本地三维库")
+            inventory(p)
+            if self.result_viewer is not None and self.result_viewer.poll() is None:
+                self.result_viewer.terminate();self.result_viewer.wait(timeout=3)
+            self.result_viewer=subprocess.Popen([sys.executable,str(CORE/"tools/result_viewer.py"),str(p)],cwd=CORE,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            self.root.after(1000,self.check_result_viewer)
+        except Exception as e:messagebox.showerror("结果查看失败",str(e))
+    def check_result_viewer(self):
+        if self.result_viewer is None or self.result_viewer.poll() is not None:messagebox.showerror("结果查看器","启动失败，请检查本地依赖和端口8767");return
+        webbrowser.open("http://127.0.0.1:8767/")
+    def launch(self,args,label,result=None):
         if self.running:messagebox.showinfo("任务运行中","请等待当前任务结束");return
-        self.running=True;self.status.set("运行中");self.task.set(label);self.progress.start(12)
+        self.pending_result=result;self.running=True;self.status.set("运行中");self.task.set(label);self.progress.start(12)
         for b in self.buttons:b.configure(state="disabled")
         self.log.insert("end","\n=== "+label+" ===\n")
         def work():
@@ -254,6 +276,8 @@ class Studio:
                 else:
                     self.log.insert("end",f"Exit code: {v}\n");self.running=False
                     self.progress.stop();self.status.set("任务完成" if v==0 else "任务失败 · 查看日志")
+                    if v==0 and self.pending_result is not None:self.last_result=self.pending_result
+                    self.pending_result=None
                     for b in self.buttons:b.configure(state="normal")
                 self.log.see("end")
         except queue.Empty:pass
@@ -262,6 +286,7 @@ class Studio:
         if self.running:messagebox.showinfo("任务运行中","请等待计算完成后退出");return
         if not self.confirm_change():return
         if self.viewer is not None and self.viewer.poll() is None:self.viewer.terminate()
+        if self.result_viewer is not None and self.result_viewer.poll() is None:self.result_viewer.terminate()
         self.root.destroy()
 if __name__=="__main__":
     root=tk.Tk();Studio(root);root.mainloop()
