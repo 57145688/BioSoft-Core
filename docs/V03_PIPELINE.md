@@ -1,0 +1,6 @@
+# V0.3 candidate scope
+Owner requested continuous feature development with intermediate P52 execution deferred. Do not mark unexecuted modules PASS or freeze them.
+Outline: one simple hole-free polygon, JSON points, SVG polygon without transforms, or closed planar DXF LWPOLYLINE without bulges. Explicit caller-provided mm scale, no automatic interpretation of SVG viewBox or DXF units. Curves, holes and assemblies pending.
+Skeleton: raster medial axis, pixel graph with approximate distance; no branch simplification or topology guarantees. Check resolution sensitivity later.
+Fabrication: open tray and separate flat cover for planar casting coupon; not a two-sided production mold. No vents, alignment, draft, shrinkage, demolding, material qualification or pressure rating. Channel region is an optional computational candidate only; it can reject disconnected or cyclic geometries and is not connected to a physical actuator or a human device.
+New dependencies are candidates pending license and environment review. Existing DP03/DP04 files remain unchanged. Final acceptance requires positive/negative tests, independent CAD reimport, dimensional and topology checks and actual local execution.
