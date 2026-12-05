@@ -39,7 +39,7 @@ class Scene:
         self.selection=key
     def visible(self,key):return self._layer(key)["visible"]
     def _refresh_selection(self):
-        if self.selection is not None and not self.visible(self.selection):self.selection=None
+        if self.selection is not None and (self.selection not in self._doc["objects"] or not self.visible(self.selection)):self.selection=None
     def _invalidate(self,old,new):
         a={n["id"]:n for n in old["graph"]["nodes"]};b={n["id"]:n for n in new["graph"]["nodes"]}
         dirty={k for k in b if a.get(k)!=b[k]}
@@ -47,8 +47,9 @@ class Scene:
             more={k for k,n in b.items() if set(n.get("inputs",{}).values())&dirty}
             if more<=dirty:break
             dirty|=more
-        self.stale|=dirty
-        for k in dirty:self._values.pop(k,None);self._hashes.pop(k,None)
+        removed=set(a)-set(b)
+        self.stale=(self.stale|dirty)-removed
+        for k in dirty|removed:self._values.pop(k,None);self._hashes.pop(k,None)
     def _commit(self,d):
         validate_scene(d)
         if d==self._doc:return False
@@ -70,6 +71,23 @@ class Scene:
             layer=d["layers"][command["name"]]
             if command["property"] not in ("visible","locked"):raise ValueError("unknown layer property")
             layer[command["property"]]=command["value"]
+        elif op=="node_add":
+            node=copy.deepcopy(command["node"])
+            key=node["id"];layer=command.get("layer","Default")
+            if key in d["objects"] or d["layers"][layer]["locked"]:raise ValueError("duplicate node or locked layer")
+            d["graph"]["nodes"].append(node)
+            d["objects"][key]={"layer":layer}
+        elif op=="node_remove":
+            key=command["id"]
+            if self._layer(key)["locked"]:raise ValueError("object layer locked")
+            if any(key in n.get("inputs",{}).values() for n in d["graph"]["nodes"]):raise ValueError("node has dependents")
+            d["graph"]["nodes"]=[n for n in d["graph"]["nodes"] if n["id"]!=key]
+            del d["objects"][key]
+        elif op=="node_connect":
+            key=command["id"]
+            if self._layer(key)["locked"]:raise ValueError("object layer locked")
+            node=next(n for n in d["graph"]["nodes"] if n["id"]==key)
+            node.setdefault("inputs",{})[command["slot"]]=command["source"]
         elif op in ("assign_layer","set_parameter"):
             key=command["id"]
             if self._layer(key)["locked"]:raise ValueError("object layer locked")
