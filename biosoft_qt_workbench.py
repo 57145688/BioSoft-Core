@@ -53,7 +53,7 @@ class Workbench(QtWidgets.QMainWindow,CommandMixin):
         self.props.setPlainText(t["label"]+"\n\n"+t["description"]+"\n\nOutput: "+t["output"])
     def open_result(self):
         folder=self.base/self.tasks[self.current]["output"] if self.current else self.base
-        p,_=QtWidgets.QFileDialog.getOpenFileName(self,"Open local result",str(folder),"BioSoft results (*.glb *.vtk)")
+        p,_=QtWidgets.QFileDialog.getOpenFileName(self,"Open local result",str(folder),"BioSoft results (*.glb *.vtk *.vtu)")
         if p:
             try:self.load_result(p)
             except Exception as e:QtWidgets.QMessageBox.warning(self,"Result",str(e))
@@ -66,7 +66,7 @@ class Workbench(QtWidgets.QMainWindow,CommandMixin):
             if meta["status"]!="PASS" or meta["glb_units"]!="m" or a["size_bytes"]!=len(raw) or a["sha256"]!=hashlib.sha256(raw).hexdigest():raise ValueError("geometry report mismatch")
             m=trimesh.load(io.BytesIO(raw),file_type="glb",force="mesh")
             mesh=pv.PolyData(np.asarray(m.vertices),np.column_stack((np.full(len(m.faces),3),m.faces)).ravel())
-        elif p.suffix.lower()==".vtk":
+        elif p.suffix.lower() in (".vtk",".vtu"):
             meta=json.loads((p.parent/"fea_report.json").read_text(encoding="utf-8"))
             if meta["status"]!="PASS":raise ValueError("FEA report not passed")
             mesh=pv.read(str(p))
