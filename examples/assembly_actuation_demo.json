@@ -1,0 +1,105 @@
+{
+  "nodes": [
+    {
+      "id": "fit",
+      "op": "material_fit",
+      "parameters": {
+        "samples": [
+          [
+            1,
+            0
+          ],
+          [
+            1.2,
+            12638.888888888885
+          ],
+          [
+            1.5,
+            26388.88888888889
+          ]
+        ]
+      }
+    },
+    {
+      "id": "assembly_tree",
+      "op": "assembly_tree",
+      "parameters": {
+        "joints": [
+          {
+            "id": "hinge",
+            "parent": "world",
+            "offset_mm": [
+              0,
+              0,
+              0
+            ],
+            "axis": [
+              0,
+              0,
+              1
+            ],
+            "limits_rad": [
+              -1.57,
+              1.57
+            ]
+          }
+        ],
+        "positions": {
+          "hinge": 0.5
+        }
+      }
+    },
+    {
+      "id": "routed_tendon",
+      "op": "routed_tendon",
+      "parameters": {
+        "anchors": [
+          {
+            "frame": "world",
+            "point_mm": [
+              0,
+              20,
+              0
+            ]
+          },
+          {
+            "frame": "hinge",
+            "point_mm": [
+              30,
+              0,
+              0
+            ]
+          }
+        ]
+      },
+      "inputs": {
+        "assembly": "assembly_tree"
+      }
+    },
+    {
+      "id": "routed_drum",
+      "op": "routed_drum",
+      "parameters": {
+        "reference_mm": 36.05551275463989,
+        "radius_mm": 5,
+        "tension_n": 10
+      },
+      "inputs": {
+        "path": "routed_tendon"
+      }
+    },
+    {
+      "id": "material_record",
+      "op": "material_record",
+      "parameters": {
+        "identifier": "synthetic_coupon",
+        "revision": "1",
+        "source": "synthetic uniaxial benchmark; not measured",
+        "density_kg_m3": 1000
+      },
+      "inputs": {
+        "fit": "fit"
+      }
+    }
+  ]
+}
