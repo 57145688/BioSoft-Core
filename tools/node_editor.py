@@ -1,0 +1,109 @@
+"""Local graph canvas; connections are edited through typed slot selectors."""
+import tkinter as tk
+from tkinter import ttk,filedialog,messagebox
+from pathlib import Path
+import json,copy
+from biosoft_graph_document import SLOTS,new_node,connect,validate_graph
+
+class NodeEditor(tk.Toplevel):
+    def __init__(self,parent,path,on_saved):
+        super().__init__(parent);self.title("BioSoft | 节点设计器");self.geometry("1080x680");self.minsize(760,480)
+        self.on_saved=on_saved;self.path=Path(path)
+        if self.path.stat().st_size>2_000_000:raise ValueError("graph too large")
+        self.doc=json.loads(self.path.read_text(encoding="utf-8"));validate_graph(self.doc,False)
+        self.pos={n["id"]:(30+(i%3)*190,40+(i//3)*105) for i,n in enumerate(self.doc["nodes"])}
+        self.selected=None;self.drag=None;self.changed=False
+        self.kind=tk.StringVar(value="outline");self.slot=tk.StringVar();self.source=tk.StringVar()
+        bar=ttk.Frame(self,padding=8);bar.pack(fill="x")
+        ttk.Combobox(bar,textvariable=self.kind,values=list(SLOTS),state="readonly",width=18).pack(side="left")
+        for label,cmd in [("添加节点",self.add),("删除节点",self.delete),("校核",self.check),("另存并应用",self.save)]:
+            ttk.Button(bar,text=label,command=cmd).pack(side="left",padx=4)
+        pane=ttk.Panedwindow(self,orient="horizontal");pane.pack(fill="both",expand=True)
+        frame=ttk.Frame(pane);panel=ttk.Frame(pane,padding=12);pane.add(frame,weight=4);pane.add(panel,weight=2)
+        self.canvas=tk.Canvas(frame,bg="#182838",highlightthickness=0,scrollregion=(0,0,2200,1800))
+        self.canvas.grid(row=0,column=0,sticky="nsew")
+        for orient,cmd,r,c,sticky in [("horizontal",self.canvas.xview,1,0,"ew"),("vertical",self.canvas.yview,0,1,"ns")]:
+            sb=ttk.Scrollbar(frame,orient=orient,command=cmd);sb.grid(row=r,column=c,sticky=sticky)
+            self.canvas.configure(**{("x" if orient=="horizontal" else "y")+"scrollcommand":sb.set})
+        frame.rowconfigure(0,weight=1);frame.columnconfigure(0,weight=1)
+        self.info=tk.StringVar(value="选择节点");ttk.Label(panel,textvariable=self.info).pack(anchor="w")
+        ttk.Label(panel,text="参数 JSON").pack(anchor="w",pady=(12,4))
+        self.params=tk.Text(panel,height=13,width=30);self.params.pack(fill="both",expand=True)
+        ttk.Button(panel,text="应用参数",command=self.apply_params).pack(fill="x",pady=5)
+        ttk.Label(panel,text="目标端口").pack(anchor="w")
+        self.slot_box=ttk.Combobox(panel,textvariable=self.slot,state="readonly");self.slot_box.pack(fill="x")
+        self.slot_box.bind("<<ComboboxSelected>>",lambda e:self.sources())
+        ttk.Label(panel,text="来源节点").pack(anchor="w")
+        self.source_box=ttk.Combobox(panel,textvariable=self.source,state="readonly");self.source_box.pack(fill="x")
+        ttk.Button(panel,text="连接 / 替换",command=self.link).pack(fill="x",pady=4)
+        ttk.Button(panel,text="断开端口",command=self.unlink).pack(fill="x")
+        self.canvas.bind("<ButtonPress-1>",self.press);self.canvas.bind("<B1-Motion>",self.move);self.canvas.bind("<ButtonRelease-1>",lambda e:setattr(self,"drag",None))
+        self.protocol("WM_DELETE_WINDOW",self.close);self.redraw()
+    def node(self):
+        return next((n for n in self.doc["nodes"] if n["id"]==self.selected),None)
+    def redraw(self):
+        c=self.canvas;c.delete("all")
+        for n in self.doc["nodes"]:
+            x,y=self.pos[n["id"]]
+            for src in n.get("inputs",{}).values():
+                a,b=self.pos[src];c.create_line(a+156,b+32,x,y+32,fill="#65b8a8",width=2,arrow="last")
+        for n in self.doc["nodes"]:
+            k=n["id"];x,y=self.pos[k];tag="node:"+k
+            c.create_rectangle(x,y,x+156,y+64,fill="#30465a",outline="#80d4bd" if k==self.selected else "#688299",width=2,tags=(tag,))
+            c.create_text(x+8,y+16,text=k,anchor="w",fill="white",tags=(tag,))
+            c.create_text(x+8,y+44,text=n["op"],anchor="w",fill="#bfd2e2",tags=(tag,))
+        if self.pos:c.configure(scrollregion=(0,0,max(2200,max(x for x,y in self.pos.values())+190),max(1800,max(y for x,y in self.pos.values())+100)))
+    def press(self,e):
+        tags=self.canvas.gettags("current");key=next((t[5:] for t in tags if t.startswith("node:")),None)
+        if key:
+            self.selected=key;x,y=self.pos[key];self.drag=(self.canvas.canvasx(e.x)-x,self.canvas.canvasy(e.y)-y);self.refresh()
+    def move(self,e):
+        if self.drag and self.selected:
+            a,b=self.drag;self.pos[self.selected]=(max(0,self.canvas.canvasx(e.x)-a),max(0,self.canvas.canvasy(e.y)-b));self.redraw()
+    def refresh(self):
+        n=self.node();self.info.set(n["id"]+"  /  "+n["op"] if n else "选择节点")
+        self.params.delete("1.0","end");self.slot.set("");self.source.set("")
+        slots=list(SLOTS[n["op"]]) if n else []
+        self.slot_box.configure(values=slots)
+        if n:self.params.insert("1.0",json.dumps(n.get("parameters",{}),indent=2,ensure_ascii=False))
+        if slots:self.slot.set(slots[0])
+        self.sources();self.redraw()
+    def sources(self):
+        n=self.node();kind=SLOTS[n["op"]].get(self.slot.get()) if n else None
+        self.source_box.configure(values=[x["id"] for x in self.doc["nodes"] if x["op"]==kind and x["id"]!=self.selected])
+        self.source.set(n.get("inputs",{}).get(self.slot.get(),"") if n else "")
+    def add(self):
+        if len(self.doc["nodes"])>=100:return
+        n=new_node(self.doc,self.kind.get());i=len(self.doc["nodes"])-1;self.pos[n["id"]]=(30+i%3*190,40+i//3*105);self.selected=n["id"];self.changed=True;self.refresh()
+    def delete(self):
+        if not self.selected:return
+        k=self.selected;self.doc["nodes"]=[n for n in self.doc["nodes"] if n["id"]!=k]
+        for n in self.doc["nodes"]:n["inputs"]={a:b for a,b in n.get("inputs",{}).items() if b!=k}
+        self.pos.pop(k,None);self.selected=None;self.changed=True;self.refresh()
+    def apply_params(self):
+        n=self.node()
+        if not n:return
+        try:
+            p=json.loads(self.params.get("1.0","end"))
+            if not isinstance(p,dict):raise ValueError("expected JSON object")
+            json.dumps(p,allow_nan=False);n["parameters"]=p;self.changed=True
+        except Exception as e:messagebox.showerror("参数错误",str(e),parent=self)
+    def link(self):
+        try:connect(self.doc,self.selected,self.slot.get(),self.source.get());self.changed=True;self.refresh()
+        except Exception as e:messagebox.showerror("连接错误",str(e),parent=self)
+    def unlink(self):
+        n=self.node()
+        if n:n.get("inputs",{}).pop(self.slot.get(),None);self.changed=True;self.refresh()
+    def check(self):
+        try:validate_graph(self.doc);messagebox.showinfo("结构校核","通过。参数的物理有效性仍需实际求解检查。",parent=self)
+        except Exception as e:messagebox.showerror("结构校核",str(e),parent=self)
+    def save(self):
+        try:
+            validate_graph(self.doc)
+            p=filedialog.asksaveasfilename(parent=self,defaultextension=".json",filetypes=[("Design graph","*.json")])
+            if not p:return
+            Path(p).write_text(json.dumps(self.doc,ensure_ascii=False,indent=2,allow_nan=False),encoding="utf-8")
+            self.path=Path(p);self.changed=False;self.on_saved(str(self.path));self.destroy()
+        except Exception as e:messagebox.showerror("保存失败",str(e),parent=self)
+    def close(self):
+        if not self.changed or messagebox.askyesno("关闭","放弃未保存的节点修改？",parent=self):self.destroy()
