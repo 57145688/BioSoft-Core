@@ -23,6 +23,9 @@ def main():
         k=n["id"];value=values[k];folder=a.output/k;folder.mkdir()
         if n["op"]=="outline":
             value={"points":list(value.exterior.coords),"area_mm2":value.area}
+        if n["op"]=="tet_visual":
+            from biosoft_fe_postprocess import export_fields
+            value=export_fields(value,folder)
         if n["op"]=="implicit_mesh":
             from biosoft_mesh_export import export_mesh
             mesh,meta=value
