@@ -1,0 +1,86 @@
+name: BioSoft 1.0 Source RC Gate
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/release-candidate.yml'
+      - 'docs/RC_RELEASE_NOTES.md'
+permissions:
+  contents: read
+jobs:
+  windows-source-setup:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - shell: pwsh
+        run: |
+          python -m venv .venv
+          if ($LASTEXITCODE -ne 0) { throw 'venv failed' }
+          & ./Setup_BioSoft.ps1 -InstallShortcut
+          $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'BioSoft/BioSoft Design Studio.lnk'
+          if (!(Test-Path -LiteralPath $link)) { throw 'shortcut missing' }
+          & ./.venv/Scripts/python.exe tools/gui_smoke.py
+          if ($LASTEXITCODE -ne 0) { throw 'GUI failed' }
+          & ./Uninstall_BioSoft_Shortcut.ps1
+          if (Test-Path -LiteralPath $link) { throw 'shortcut uninstall failed' }
+  core-cad:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-geometry.txt -r requirements-outline.txt
+      - run: python -m pip check
+      - run: python tools/geometry_release_smoke.py
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --prefix viewer --no-save --ignore-scripts --no-audit --no-fund three@0.170.0
+      - run: python -m pip install playwright==1.65.3
+      - run: python -m playwright install --with-deps chromium
+      - run: python tools/browser_smoke.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-browser-view
+          path: browser-artifacts/
+          retention-days: 7
+  mcp:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-mcp.txt
+      - run: python tools/mcp_smoke.py
+  package:
+    needs: [windows-source-setup, core-cad, browser, mcp]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python tools/build_source_preview.py --output dist/BioSoft-1.0-rc-source.zip
+      - run: python -m zipfile -t dist/BioSoft-1.0-rc-source.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BioSoft-1.0-rc-source-verified
+          path: dist/
+          retention-days: 7
