@@ -1,0 +1,8 @@
+{
+  "mode": "dual",
+  "inner_grade": "ds10",
+  "outer_grade": "ef30",
+  "inner_volume_mm3": 60000,
+  "outer_volume_mm3": 40000,
+  "allowance_percent": 5
+}
