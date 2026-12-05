@@ -28,8 +28,8 @@ def screen(mesh,axis="x",plane_mm=0.,pitch_mm=1.):
             intervals=list(zip(vals[::2],vals[1::2]))
             plus=[(max(a,plane_mm),b) for a,b in intervals if b>plane_mm+tol]
             minus=[(a,min(b,plane_mm)) for a,b in intervals if a<plane_mm-tol]
-            badp=bool(plus) and (plus[0][0]>plane_mm+tol or len(plus)>1)
-            badm=bool(minus) and (minus[-1][1]<plane_mm-tol or len(minus)>1)
+            badp=bool(plus and (plus[0][0]>plane_mm+tol or len(plus)>1))
+            badm=bool(minus and (minus[-1][1]<plane_mm-tol or len(minus)>1))
             if badp or badm:
                 blocked+=1;positive+=int(badp);negative+=int(badm)
                 points.append({"uv_mm":grid[offset+int(j)].tolist(),"positive_blocked":badp,"negative_blocked":badm})
