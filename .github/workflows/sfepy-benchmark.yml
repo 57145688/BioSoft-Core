@@ -17,7 +17,9 @@ jobs:
         with:
           python-version: '3.12'
       - run: sudo apt-get update && sudo apt-get install -y build-essential cmake ninja-build libopenblas-dev
-      - run: python -m pip install sfepy==2026.3 meshio==5.3.5
+      - run: python -m pip install 'scikit-build==0.18.1' 'setuptools==80.9.0' wheel 'numpy<3' cython cmake ninja
+      - run: python -c 'import skbuild.command; print("Legacy build API available")'
+      - run: python -m pip install --no-build-isolation sfepy==2026.3 meshio==5.3.5
       - run: python -m pip check
       - run: python tools/sfepy_benchmark.py
       - uses: actions/upload-artifact@v4
