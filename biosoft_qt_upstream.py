@@ -95,11 +95,23 @@ class UpstreamMixin:
         target=self.base/"outputs"/"solver_benchmarks"/datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f")
         target.mkdir(parents=True,exist_ok=False)
         self.auto_result=None
+        self.nonlinear_report=target/"sfepy-benchmark/report.json"
         self.log.clear()
         self.log.appendPlainText("SfePy 官方超弹性基准；成果目录："+str(target))
         self.proc.setWorkingDirectory(str(target))
         self.proc.start(str(python),["-u",str(CORE/"tools/sfepy_benchmark.py")])
         self.statusBar().showMessage("SfePy benchmark running — not professional model simulation")
+    def open_nonlinear_results(self):
+        from biosoft_qt_nonlinear import NonlinearDialog
+        path,_=QtWidgets.QFileDialog.getOpenFileName(self,"选择 SfePy 基准报告",str(self.base/"outputs/solver_benchmarks"),"Benchmark report (report.json)")
+        if path:
+            try:self.show_nonlinear_results(path)
+            except Exception as e:QtWidgets.QMessageBox.warning(self,"SfePy",str(e))
+    def show_nonlinear_results(self,path):
+        from biosoft_qt_nonlinear import NonlinearDialog
+        if getattr(self,"nonlinear_window",None) is not None and self.nonlinear_window.isVisible():self.nonlinear_window.close()
+        self.nonlinear_window=NonlinearDialog(self,path)
+        self.nonlinear_window.show()
     def nurbs_curve(self):
         try:
             d=NurbsDialog(self);d.exec()
