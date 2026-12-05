@@ -3,13 +3,15 @@ import copy,json,math,re
 from biosoft_graph_document import validate_graph
 from biosoft_design_graph import evaluate
 from biosoft_operations import OPERATIONS
+from biosoft_construction import validate_plane,polyline
 
 def _id(s):
     return isinstance(s,str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,63}",s) is not None
 
 def validate_scene(s):
-    if set(s)!={"schema","graph","layers","objects"} or s["schema"]!="biosoft.scene/1":raise ValueError("unsupported scene")
+    if set(s)-{"cplane"}!={"schema","graph","layers","objects"} or s["schema"]!="biosoft.scene/1":raise ValueError("unsupported scene")
     validate_graph(s["graph"])
+    if "cplane" in s:validate_plane(s["cplane"])
     ids={n["id"] for n in s["graph"]["nodes"]}
     if set(s["objects"])!=ids or not 1<=len(s["layers"])<=100:raise ValueError("invalid object/layer set")
     for name,layer in s["layers"].items():
@@ -22,6 +24,7 @@ def validate_scene(s):
 # Shared strict command envelope; physical checks remain in the operation kernel.
 COMMAND_FIELDS={
     "select":({"id"},set()),"undo":(set(),set()),"redo":(set(),set()),
+    "set_cplane":({"cplane"},set()),"replace_graph":({"graph","expected_graph"},set()),
     "calculate":(set(),set()),"layer_add":({"name"},set()),
     "layer_state":({"name","property","value"},set()),
     "node_add":({"node"},{"layer"}),"node_remove":({"id"},set()),
@@ -97,7 +100,22 @@ class Scene:
         if op=="undo":return self.undo()
         if op=="redo":return self.redo()
         d=self.snapshot()
-        if op=="layer_add":
+        if op=="set_cplane":
+            d["cplane"]=validate_plane(command["cplane"])
+        elif op=="replace_graph":
+            if command["expected_graph"]!=d["graph"]:raise ValueError("graph changed since editor opened")
+            graph=copy.deepcopy(command["graph"]);validate_graph(graph)
+            before={n["id"]:n for n in d["graph"]["nodes"]};after={n["id"]:n for n in graph["nodes"]}
+            for k,n in before.items():
+                if self._layer(k)["locked"] and after.get(k)!=n:raise ValueError("object layer locked")
+            for k in after.keys()-before.keys():
+                if d["layers"].get("Default",{}).get("locked",True):raise ValueError("default layer locked or missing")
+            if allowed_ops is not None and any(n["op"] not in allowed_ops for n in after.values()):raise ValueError("operation outside this workbench preview")
+            for n in after.values():
+                if n["op"]=="polyline":polyline(n["parameters"]["points_mm"])
+            d["graph"]=graph
+            d["objects"]={k:d["objects"].get(k,{"layer":"Default"}) for k in after}
+        elif op=="layer_add":
             name=command["name"]
             if name in d["layers"]:raise ValueError("existing layer")
             d["layers"][name]={"visible":True,"locked":False}
@@ -108,6 +126,8 @@ class Scene:
         elif op=="node_add":
             node=copy.deepcopy(command["node"])
             key=node["id"];layer=command.get("layer","Default")
+            if allowed_ops is not None and node["op"] not in allowed_ops:raise ValueError("operation outside this workbench preview")
+            if node["op"]=="polyline":polyline(node["parameters"]["points_mm"])
             if key in d["objects"] or d["layers"][layer]["locked"]:raise ValueError("duplicate node or locked layer")
             d["graph"]["nodes"].append(node)
             d["objects"][key]={"layer":layer}
@@ -134,6 +154,7 @@ class Scene:
                 name=command["name"]
                 if name not in node.get("parameters",{}):raise ValueError("unknown parameter")
                 node["parameters"][name]=copy.deepcopy(command["value"])
+                if node["op"]=="polyline":polyline(node["parameters"]["points_mm"])
         else:raise ValueError("unknown command")
         return self._commit(d)
     def undo(self):
