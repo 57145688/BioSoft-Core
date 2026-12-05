@@ -7,8 +7,10 @@ CORE=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(CORE))
 from biosoft_scene import Scene
 from biosoft_view_projection import project,new_camera,navigate
+from biosoft_construction import WORLD,to_world,command_from_text,nearest_snap
+from node_editor import NodeEditor
 
-OPS={"tet_box","linear_material","tet_traction","tet_visual","outline","skeleton","body","mold","material_fit","implicit","implicit_mesh"}
+OPS={"tet_box","linear_material","tet_traction","tet_visual","outline","skeleton","body","mold","material_fit","implicit","implicit_mesh","polyline"}
 VIEWS=("Top","Perspective","Front","Right")
 
 
@@ -17,10 +19,13 @@ class Workbench:
         self.root=root;root.title("BioSoft | CAD Workbench candidate");root.geometry("1260x820")
         self.scene=Scene(graph=json.loads((CORE/"examples/tet_traction_demo.json").read_text()))
         self.saved=self.scene.snapshot();self.maximized=None
-        self.cameras={n:new_camera() for n in VIEWS};self.drag=None;self.geometry=[]
+        self.cameras={n:new_camera() for n in VIEWS};self.drag=None;self.geometry=[];self.snap=None;self.projectors={}
         bar=ttk.Frame(root);bar.pack(fill="x",padx=6,pady=5)
-        for title,fn in (("Open",self.open),("Save As",self.save),("Calculate",self.calculate),("Undo",lambda:self.command({"op":"undo"})),("Redo",lambda:self.command({"op":"redo"})),("Fit",self.fit)):
+        for title,fn in (("Open",self.open),("Save As",self.save),("Calculate",self.calculate),("Undo",lambda:self.command({"op":"undo"})),("Redo",lambda:self.command({"op":"redo"})),("Fit",self.fit),("Nodes",self.open_nodes)):
             ttk.Button(bar,text=title,command=fn).pack(side="left",padx=2)
+        self.snap_mode=tk.StringVar(value="endpoint")
+        ttk.Label(bar,text="Shift+click snap:").pack(side="left",padx=(8,2))
+        ttk.Combobox(bar,textvariable=self.snap_mode,values=("endpoint","midpoint"),state="readonly",width=10).pack(side="left")
         self.pane=ttk.Panedwindow(root,orient="horizontal");self.pane.pack(fill="both",expand=True)
         self.stage=ttk.Frame(self.pane);self.pane.add(self.stage,weight=4)
         self.panel=ttk.Frame(self.pane,padding=8);self.pane.add(self.panel,weight=1)
@@ -32,6 +37,7 @@ class Workbench:
             c=tk.Canvas(f,bg="#c7cbd1",highlightthickness=0);c.pack(fill="both",expand=True)
             c.bind("<Configure>",lambda e:self.redraw())
             c.bind("<Button-1>",lambda e,c=c:self.pick(c))
+            c.bind("<Shift-Button-1>",lambda e,n=name:self.snap_at(n,e))
             c.bind("<MouseWheel>",lambda e,n=name:self.wheel(n,e.delta/120))
             c.bind("<Button-4>",lambda e,n=name:self.wheel(n,1))
             c.bind("<Button-5>",lambda e,n=name:self.wheel(n,-1))
@@ -57,7 +63,8 @@ class Workbench:
         self.entry=ttk.Entry(row);self.entry.pack(side="left",fill="x",expand=True);self.entry.bind("<Return>",self.enter)
         self.entry.bind("<Escape>",lambda e:self.entry.delete(0,"end"))
         ttk.Button(row,text="Execute",command=self.enter).pack(side="left")
-        ttk.Label(root,text="mm | Local | Wheel zoom · Right drag pan · Middle drag orbit | Research only").pack(anchor="w",padx=6)
+        self.status=tk.StringVar(value="mm | Local | Wheel zoom · Right drag pan · Middle drag orbit")
+        ttk.Label(root,textvariable=self.status).pack(anchor="w",padx=6)
         root.protocol("WM_DELETE_WINDOW",self.close)
         self.calculate()
     def message(self,s):
@@ -69,7 +76,9 @@ class Workbench:
         s=self.entry.get().strip()
         try:
             if s.lower()=="calculate":self.calculate()
-            else:self.command({"op":s.lower()} if s.lower() in ("undo","redo") else json.loads(s))
+            elif s.lower() in ("undo","redo"):self.command({"op":s.lower()})
+            elif s.startswith("{"):self.command(json.loads(s))
+            else:self.command(command_from_text(s,self.scene.snapshot(),self.snap["point_mm"] if self.snap else None))
         except Exception as e:self.message("ERROR: "+str(e))
         self.entry.delete(0,"end")
     def calculate(self):
@@ -77,6 +86,7 @@ class Workbench:
         except Exception as e:self.message("ERROR: "+str(e))
         self.refresh()
     def refresh(self):
+        self.snap=None
         d=self.scene.snapshot();sel=self.scene.selection
         self.tree.delete(*self.tree.get_children())
         for n in d["graph"]["nodes"]:
@@ -87,6 +97,7 @@ class Workbench:
         try:self.geometry=self.scene.display_geometry()
         except Exception as e:
             self.geometry=[];self.message("DISPLAY ERROR: "+str(e))
+        self.status.set("mm | CPlane "+d.get("cplane",WORLD)["plane"]+" | Shift+click snap | Research only")
         self.show_properties();self.redraw()
     def show_properties(self):
         d=self.scene.snapshot();n=next((n for n in d["graph"]["nodes"] if n["id"]==self.scene.selection),None)
@@ -101,6 +112,26 @@ class Workbench:
     def pick(self,c):
         tags=c.gettags("current");key=next((v[4:] for v in tags if v.startswith("obj:")),None)
         self.scene.select(key);self.refresh()
+    def snap_at(self,name,event):
+        fn=self.projectors.get(name)
+        if fn is None:return "break"
+        self.snap=nearest_snap(self.geometry,fn,(event.x,event.y),self.snap_mode.get())
+        if self.snap:
+            hit=self.snap
+            self.status.set("Snap "+hit["mode"]+" "+str(hit["point_mm"])+" mm | "+hit["representation"])
+            self.message("SNAP "+hit["id"]+" "+str(hit["point_mm"])+" mm ("+hit["representation"]+")")
+        else:self.status.set("No snap within 12 px")
+        self.redraw()
+        return "break"
+    def open_nodes(self):
+        current=self.scene
+        base=current.snapshot()["graph"]
+        def apply_graph(graph):
+            if self.scene is not current:raise ValueError("workbench document changed")
+            current.apply({"op":"replace_graph","graph":graph,"expected_graph":base},allowed_ops=OPS)
+            self.message("Node graph applied. Calculate to update stale objects.")
+            self.refresh()
+        NodeEditor(self.root,None,None,document=base,on_applied=apply_graph)
     def maximize(self,name):
         self.maximized=None if self.maximized==name else name
         for i,(n,(f,c)) in enumerate(self.views.items()):
@@ -133,13 +164,29 @@ class Workbench:
             c.delete("all");w=c.winfo_width();h=c.winfo_height()
             if w<10 or h<10:continue
             cam=self.cameras[name]
-            for x in range(0,w,25):c.create_line(x,0,x,h,fill="#b4bac2")
-            for y in range(0,h,25):c.create_line(0,y,w,y,fill="#b4bac2")
             scale=.8*min(w,h)/max(extent,1e-9)*cam["zoom"]
+            def screen(pt,name=name,center=center,extent=extent,cam=cam,w=w,h=h,scale=scale):
+                x,y=project([pt],name,center,extent,cam["azimuth"],cam["elevation"])[0]
+                return (w/2+cam["pan"][0]+x*scale,h/2+cam["pan"][1]-y*scale)
+            self.projectors[name]=screen
+            plane=self.scene.snapshot().get("cplane",WORLD)
+            # Orthographic projection of the actual construction plane, not a screen-space grid.
+            if name!="Perspective":
+                step=10**math.floor(math.log10(max(extent/8,1e-6)))
+                span=step*10
+                try:
+                    for j in range(-10,11):
+                        for p,q in (([j*step,-span,0],[j*step,span,0]),([-span,j*step,0],[span,j*step,0])):
+                            x,y=screen(to_world(plane,p));u,v=screen(to_world(plane,q))
+                            c.create_line(x,y,u,v,fill="#919da9" if j==0 else "#b4bac2")
+                except ValueError:pass
             for k,rec in objects:
                 xy=[(w/2+cam["pan"][0]+x*scale,h/2+cam["pan"][1]-y*scale) for x,y in project(rec["points_mm"],name,center,extent,cam["azimuth"],cam["elevation"])]
                 color="#db8b21" if k==self.scene.selection else "#39596e"
                 for a,b in rec["edges"]:c.create_line(*xy[a],*xy[b],fill=color,width=2 if k==self.scene.selection else 1,tags=("obj:"+k,))
+            if self.snap:
+                x,y=screen(self.snap["point_mm"]);c.create_oval(x-4,y-4,x+4,y+4,outline="#bd5722",width=2)
+            c.create_text(8,8,anchor="nw",text="CPlane "+plane["plane"],fill="#344555")
             if not objects:c.create_text(w/2,h/2,text="No current visible mesh; Calculate",fill="#44515d")
             else:
                 labels=sorted(set(r["representation"] for _,r in objects))
