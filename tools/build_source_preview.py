@@ -2,7 +2,7 @@
 import argparse,hashlib,json,subprocess,zipfile
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
-ROOT_ALLOWED={"README.md","LICENSE","LICENSE.md","Launch_BioSoft.cmd","Setup_BioSoft.ps1","Setup_Viewer.ps1","Install_BioSoft_Shortcut.ps1","Uninstall_BioSoft_Shortcut.ps1","requirements-qa.txt","requirements-geometry.txt","requirements-outline.txt"}
+ROOT_ALLOWED={"README.md","LICENSE","LICENSE.md","Launch_BioSoft.cmd","Setup_BioSoft.ps1","Setup_Viewer.ps1","Install_BioSoft_Shortcut.ps1","Uninstall_BioSoft_Shortcut.ps1","requirements-qa.txt","requirements-geometry.txt","requirements-outline.txt","requirements-mcp.txt"}
 DIRS={"tools","viewer","examples","schema","tests","docs"}
 EXT={".py",".html",".css",".js",".json",".md",".txt",".cmd",".ps1",".svg"}
 def allowed(path):
