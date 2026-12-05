@@ -76,10 +76,13 @@ def process_plan():
         "Prepare separate core and shell coupons; select bonding/co-cure schedule only after supplier compatibility and adhesion trials.",
         "Record actual cure, surface condition, voids, dimensions, measured hardness and interface test results.",
         "Keep research-only until application-specific qualification. No human-contact or manufacturing release."]
-def fit_recipe_material(batch, samples, identifier, revision, test_source, measured_density_kg_m3):
+def fit_recipe_material(batch, samples, identifier, revision, test_source, measured_density_kg_m3, tested_recipe):
     """Measured coupon only; grade hardness is never converted to a solver modulus."""
     if batch.get("schema")!="biosoft.recipe/1" or batch!=recipe(batch["grade"]["id"],batch["batch_mass_g"],batch["softener_parts_per_part_b"]):
         raise ValueError("invalid recipe snapshot")
+    expected={"grade_id":batch["grade"]["id"],"grade_revision":batch["grade"]["revision"],
+              "batch_mass_g":batch["batch_mass_g"],"softener_parts":batch["softener_parts_per_part_b"]}
+    if tested_recipe!=expected:raise ValueError("test recipe identity does not match current recipe")
     if not isinstance(test_source,str) or not test_source.strip():raise ValueError("measured coupon provenance required")
     fit=fit_neo_hookean(samples)
     material=from_fit(fit,identifier,revision,"Recipe "+batch["grade"]["id"]+"; "+test_source,positive(measured_density_kg_m3,"measured density",10000))
