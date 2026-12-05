@@ -82,6 +82,16 @@ def main():
     rotated=edit("rotate",src,data/"rotated",[0,0,90])
     assert abs(rotated["brep_volume_mm3"]-6000)<1e-6
     print("STEP MOVE ROTATE BOOLEAN PASS")
+    from biosoft_demold import screen_verified
+    from build123d import Pos
+    export_model(Box(10,4,10)+Pos(4,0,0)*Box(2,10,10),data,"shoulder")
+    screen=screen_verified(data/"shoulder.stl",data/"demold_screen",pitch_mm=.5)
+    assert screen["status"]=="SCREEN_HOLD"
+    assert "DemoldResults" in win.actions
+    win.show_demold_results(data/"demold_screen/demold_report.json");app.processEvents()
+    assert win.demold_window.report["blocked_rays"]>0
+    win.demold_window.grab().save(str(out/"demold_workbench.png"));win.demold_window.close();app.processEvents()
+    print("MOLD SCREEN GUI PASS",screen["blocked_rays"])
     assert "StepFEA" in win.actions
     win.launch_step_fea(src,3,100000,.3,.05)
     deadline=time.monotonic()+90
