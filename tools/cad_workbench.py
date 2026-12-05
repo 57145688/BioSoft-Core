@@ -53,7 +53,7 @@ class Workbench:
     def message(self,s):
         self.log.configure(state="normal");self.log.insert("end",str(s)+"\n");self.log.see("end");self.log.configure(state="disabled")
     def command(self,c):
-        try:self.scene.apply(c);self.message(json.dumps(c,ensure_ascii=False));self.refresh()
+        try:self.scene.apply(c,allowed_ops=OPS);self.message(json.dumps(c,ensure_ascii=False));self.refresh()
         except Exception as e:self.message("ERROR: "+str(e))
     def enter(self,event=None):
         s=self.entry.get().strip()
@@ -63,7 +63,7 @@ class Workbench:
         except Exception as e:self.message("ERROR: "+str(e))
         self.entry.delete(0,"end")
     def calculate(self):
-        try:self.scene.calculate(OPS);self.message("Calculation completed.")
+        try:self.scene.apply({"op":"calculate"},allowed_ops=OPS);self.message("Calculation completed.")
         except Exception as e:self.message("ERROR: "+str(e))
         self.refresh()
     def refresh(self):
