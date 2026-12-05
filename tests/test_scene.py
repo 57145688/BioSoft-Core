@@ -50,3 +50,30 @@ class SceneTests(unittest.TestCase):
     def test_desktop_source_compiles(self):
         with tempfile.TemporaryDirectory() as d:
             py_compile.compile(str(ROOT/"tools/cad_workbench.py"),cfile=str(Path(d)/"gui.pyc"),doraise=True)
+
+    def test_incremental_execution_counts(self):
+        from unittest.mock import patch
+        from biosoft_operations import OPERATIONS
+        calls=[]
+        def wrap(name,fn):
+            def run(p,i):
+                calls.append(name)
+                return fn(p,i)
+            return run
+        registry={k:(wrap(k,fn),rev) for k,(fn,rev) in OPERATIONS.items()}
+        with patch("biosoft_scene.OPERATIONS",registry):
+            s=self.scene
+            s.calculate()
+            self.assertEqual(calls,[])
+            s.apply({"op":"set_parameter","id":"tet_box","name":"size_mm","value":[120,20,10]})
+            s.calculate()
+            self.assertCountEqual(calls,["tet_box","tet_traction","tet_visual"])
+            self.assertAlmostEqual(s.results()["tet_traction"]["loaded_face_mean_ux_mm"],1.2)
+            calls.clear()
+            s.apply({"op":"layer_state","name":"Default","property":"visible","value":False})
+            s.calculate()
+            self.assertEqual(calls,[])
+            s.apply({"op":"set_parameter","id":"tet_box","name":"size_mm","value":[0,20,10]})
+            with self.assertRaises(ValueError):s.calculate()
+            self.assertEqual(set(s.results()),{"linear_material"})
+            self.assertEqual(s.stale,{"tet_box","tet_traction","visual"})
