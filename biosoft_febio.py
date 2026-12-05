@@ -56,7 +56,7 @@ def build_deck(problem):
     plot=add(output,"plotfile",type="febio")
     add(plot,"var",type="displacement");add(plot,"var",type="stress")
     log=add(output,"logfile")
-    add(log,"node_data",data="ux;uy;uz",file="displacement.txt",delim=",")
+    add(log,"node_data",data="ux;uy;uz",name="biosoft_displacement",delim=",")
     ET.indent(root)
     return ET.tostring(root,encoding="unicode",xml_declaration=True)
 
