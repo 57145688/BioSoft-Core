@@ -10,8 +10,7 @@ def replay(document,commands):
         raise ValueError("expected at most 1000 commands")
     for i,command in enumerate(commands):
         try:
-            if command=={"op":"calculate"}:scene.calculate()
-            else:scene.apply(command)
+            scene.apply(command)
         except Exception as exc:
             raise ValueError(f"command {i+1} failed: {exc}") from exc
     return {"document":scene.snapshot(),"stale":sorted(scene.stale),"selection":scene.selection,"results":scene.results()}
