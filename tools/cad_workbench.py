@@ -6,7 +6,7 @@ from pathlib import Path
 CORE=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(CORE))
 from biosoft_scene import Scene
-from biosoft_tet_mesh import dot,cross,sub
+from biosoft_view_projection import project
 
 OPS={"tet_box","linear_material","tet_traction","tet_visual"}
 VIEWS=("Top","Perspective","Front","Right")
