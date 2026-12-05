@@ -1,0 +1,112 @@
+{
+  "nodes": [
+    {
+      "id": "material",
+      "op": "material_fit",
+      "parameters": {
+        "samples": [
+          [
+            1,
+            0
+          ],
+          [
+            1.2,
+            12638.8888888889
+          ],
+          [
+            1.5,
+            26388.8888888889
+          ]
+        ]
+      }
+    },
+    {
+      "id": "sealed_gas",
+      "op": "sealed_gas",
+      "parameters": {
+        "p0_abs_pa": 101325,
+        "v0_m3": 0.00001,
+        "v1_m3": 0.000012
+      }
+    },
+    {
+      "id": "gas_response",
+      "op": "gas_response",
+      "parameters": {
+        "initial_abs_pa": 101325,
+        "supply_abs_pa": 121325,
+        "volume_m3": 0.00001,
+        "conductance_kg_s_pa": 1e-10,
+        "duration_s": 1,
+        "steps": 100
+      }
+    },
+    {
+      "id": "rotary_load",
+      "op": "rotary_load",
+      "parameters": {
+        "force_n": 20,
+        "arm_mm": 50,
+        "angle_rad": 1.5707963267948966,
+        "efficiency": 0.8,
+        "margin": 1.5
+      }
+    },
+    {
+      "id": "spring_joint",
+      "op": "spring_joint",
+      "parameters": {
+        "angle_rad": 0.5,
+        "neutral_rad": 0,
+        "stiffness_nm_rad": 2
+      }
+    },
+    {
+      "id": "coupon",
+      "op": "coupon",
+      "parameters": {
+        "length_mm": 100,
+        "area_mm2": 100,
+        "displacement_mm": 50
+      },
+      "inputs": {
+        "material": "material"
+      }
+    },
+    {
+      "id": "tendon_length",
+      "op": "tendon_length",
+      "parameters": {
+        "points": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            3,
+            4,
+            0
+          ],
+          [
+            3,
+            4,
+            12
+          ]
+        ]
+      }
+    },
+    {
+      "id": "tendon_drum",
+      "op": "tendon_drum",
+      "parameters": {
+        "reference_mm": 15,
+        "radius_mm": 5,
+        "tension_n": 20
+      },
+      "inputs": {
+        "path": "tendon_length"
+      }
+    }
+  ]
+}
