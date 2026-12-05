@@ -11,7 +11,7 @@ def main():
     p.add_argument("--poisson",type=float,default=.3);p.add_argument("--displacement-mm",type=float,default=.05)
     p.add_argument("--fixed-axis",choices=list("xyz"),default="z");p.add_argument("--displacement-axis",choices=list("xyz"),default="x")
     a=p.parse_args()
-    if not all(math.isfinite(v) for v in (a.size_mm,a.young_pa,a.poisson,a.displacement_mm,a.fixed_axis,a.displacement_axis)) or not 1000<=a.young_pa<=1e9:raise ValueError("invalid synthetic material")
+    if not all(math.isfinite(v) for v in (a.size_mm,a.young_pa,a.poisson,a.displacement_mm)) or not 1000<=a.young_pa<=1e9:raise ValueError("invalid synthetic material")
     shape=load_verified(a.step)
     if len(shape.solids())!=1:raise ValueError("single solid required")
     bb=shape.bounding_box()
