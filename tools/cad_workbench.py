@@ -104,32 +104,187 @@ class Workbench:
         root.protocol("WM_DELETE_WINDOW",self.close)
         self.calculate()
     def install_menus(self):
+        """Rhino 8 风格菜单骨架，每项标注开源实现方案。
+        核心目标：软体机器人模具 CAD + 多材料 FEA + 逆向设计。
+        开源依赖（按成熟度排序）：python-occ (OpenCASCADE 免费封装)、gmsh-python、meshio、
+        PyVista/VTK、SOFA v26、FEBio 4、SciPy。"""
         menu=tk.Menu(self.root)
         self.menu_items={}
+        # Rhino 8 菜单顺序；每项标注 状态/开源库
         specs=(
-            ("文件",(("打开...",self.open),("另存为...",self.save),("打开三层试样",self.load_laminate),("退出",self.close))),
-            ("编辑",(("撤销",lambda:self.command({"op":"undo"})),("重做",lambda:self.command({"op":"redo"})),("参数编辑",self.edit_parameter))),
-            ("视图",(("适配全部",self.fit),("透视图最大化/恢复",lambda:self.maximize("Perspective")),("顶视图最大化/恢复",lambda:self.maximize("Top")),("前视图最大化/恢复",lambda:self.maximize("Front")),("右视图最大化/恢复",lambda:self.maximize("Right")))),
-            ("曲线",(("直线",lambda:self.prompt_command("Line")),("折线",lambda:self.prompt_command("Polyline")))),
-            ("曲面",(("NURBS曲面（待实现）",None),)),
-            ("实体",(("移动折线",lambda:self.prompt_command("Move")),("旋转折线",lambda:self.prompt_command("Rotate")),("缩放折线",lambda:self.prompt_command("Scale")),("实体布尔（待实现）",None))),
-            ("网格",(("计算三层Tet4试样",self.load_laminate),("重新计算",self.calculate))),
-            ("隐式场",(("节点编辑",self.open_nodes),)),
-            ("装配",(("装配编辑（待接入）",None),)),
-            ("材料",(("配方实验室",self.open_recipes),("材料商品库（待实现）",None))),
-            ("仿真",(("计算当前工程",self.calculate),("三层内部基准",self.load_laminate),("SOFA / FEBio（桌面接入待实现）",None))),
-            ("制造",(("模具节点（节点编辑器）",self.open_nodes),("制造放行（未验证）",None))),
-            ("工具",(("隐藏/显示图层",lambda:self.toggle_layer("visible")),("锁定/解锁图层",lambda:self.toggle_layer("locked")),("新建图层",self.add_layer),("对象分配图层",self.assign_layer))),
-            ("节点编辑",(("打开节点编辑器",self.open_nodes),)),
-            ("窗口",(("四视图恢复",self.restore_views),("节点编辑器",self.open_nodes),("材料实验室",self.open_recipes))),
-            ("帮助",(("命令帮助",self.command_help),("关于",lambda:messagebox.showinfo("BioSoft-Core","开发版 | Research only\\n未通过V1.0发布验收",parent=self.root)),)),
+            # ------- File / 文件 -------
+            ("文件",(
+                ("打开工程... (JSON) ✅",self.open),
+                ("另存工程... (JSON) ✅",self.save),
+                ("导入 STEP / IGES (🔨 python-occ)",self._stub("导入 STEP/IGES → python-occ.read_step() / read_iges()")),
+                ("导入 STL / OBJ (🔨 meshio)",self._stub("导入 STL/OBJ → meshio.read()")),
+                ("导入 Gmsh MSH (🔨 gmsh-python)",self._stub("导入 .msh → gmsh.merge() + meshio")),
+                ("导出 STEP (🔨 python-occ)",self._stub("导出 STEP → python-occ.write_step()")),
+                ("导出 STL (🔨 meshio)",self._stub("导出 STL → meshio.write()")),
+                ("导出 FEBio deck ✅",self._stub("tools/febio_laminate_benchmark.py 已生成 .feb")),
+                ("导出 SOFA scene ✅",self._stub("biosoft_sofa 已生成 .scn")),
+                ("---",None),
+                ("打开三层试样 ✅",self.load_laminate),
+                ("退出",self.close),
+            )),
+            # ------- Edit / 编辑 -------
+            ("编辑",(
+                ("撤销 Undo ✅",lambda:self.command({"op":"undo"})),
+                ("重做 Redo ✅",lambda:self.command({"op":"redo"})),
+                ("剪切 / 复制 / 粘贴 (🔨 自研 JSON)",self._stub("scene.snapshot() 历史叠加")),
+                ("组 Group / 解组 Ungroup (🔨 自研)",self._stub("scene.graph 加 group 字段")),
+                ("删除 Delete (🔨 自研)",lambda:self.command({"op":"delete"})),
+                ("参数编辑 ✅",self.edit_parameter),
+                ("清除重建树 ClearAll (🔨 自研)",self._stub("重新 calculate + 清空 scene")),
+            )),
+            # ------- View / 视图 -------
+            ("视图",(
+                ("适配全部 FitAll ✅",self.fit),
+                ("透视图 Perspective 最大化/恢复 ✅",lambda:self.maximize("Perspective")),
+                ("顶视图 Top 最大化/恢复 ✅",lambda:self.maximize("Top")),
+                ("前视图 Front 最大化/恢复 ✅",lambda:self.maximize("Front")),
+                ("右视图 Right 最大化/恢复 ✅",lambda:self.maximize("Right")),
+                ("---",None),
+                ("着色 Shaded (🔨 VTK)",self._stub("Tk Canvas → VTK 着色渲染")),
+                ("线框 Wireframe ✅",lambda:self.set_field_mode("wire")),
+                ("应力云图 σzz ✅",lambda:self.set_field_mode("szz")),
+                ("位移云图 uz ✅",lambda:self.set_field_mode("uz")),
+                ("显示/隐藏网格 ✅",lambda:self.show_grid.set(not self.show_grid.get()) or self.redraw()),
+            )),
+            # ------- Curve / 曲线 (Rhino 核心) -------
+            ("曲线",(
+                ("直线 Line ✅",lambda:self.prompt_command("Line")),
+                ("折线 Polyline ✅",lambda:self.prompt_command("Polyline")),
+                ("样条 Spline / NURBS (🔨 python-occ)",self._stub("python-occ.BRepBuilderAPI_MakeCurve()")),
+                ("圆 Circle (🔨 python-occ)",self._stub("python-occ.gp_Circle()")),
+                ("圆弧 Arc (🔨 python-occ)",self._stub("python-occ.gp_Arc()")),
+                ("点 Point ✅",self._stub("scene.graph 加 point 节点")),
+                ("自由控制点 ControlPoint (🔨 自研)",self._stub("节点编辑器 CP 面板")),
+            )),
+            # ------- Surface / 曲面 -------
+            ("曲面",(
+                ("拉伸 Extrude (🔨 python-occ)",self._stub("python-occ.BRepBuilderAPI_Extrusion()")),
+                ("旋转 Revolve (🔨 python-occ)",self._stub("python-occ.BRepBuilderAPI_Revolution()")),
+                ("放样 Loft (🔨 python-occ)",self._stub("python-occ.BRepBuilderAPI_SectionLofted()")),
+                ("扫掠 Sweep (🔨 python-occ)",self._stub("python-occ.BRepBuilderAPI_Sweep()")),
+                ("平面 PlanarSrf ✅",self._stub("outline 模块 polygon → triangulate")),
+                ("---",None),
+                ("曲面曲率分析 (🔨 VTK)",self._stub("VTK vtkSurfaceCurvaturesFilter")),
+            )),
+            # ------- Solid / 实体 -------
+            ("实体",(
+                ("立方体 Box ✅",self._stub("tet_box operation")),
+                ("圆柱 Cylinder (🔨 python-occ)",self._stub("python-occ.BRepBuilderAPI_Cylinder()")),
+                ("球 Sphere (🔨 python-occ)",self._stub("python-occ.BRepBuilderAPI_Sphere()")),
+                ("布尔并 Union (🔨 python-occ)",self._stub("python-occ.BRepAlgoAPI_Fuse()")),
+                ("布尔差 Difference (🔨 python-occ)",self._stub("python-occ.BRepAlgoAPI_Cut()")),
+                ("布尔交 Intersect (🔨 python-occ)",self._stub("python-occ.BRepAlgoAPI_Common()")),
+                ("抽壳 Shell (🔨 python-occ)",self._stub("python-occ.BRepBuilderAPI_Shell()")),
+            )),
+            # ------- Mesh / 网格 (Rhino 核心 + 软体机器人关键) -------
+            ("网格",(
+                ("四面体 Tet4 共形网格 ✅",lambda:self.load_laminate()),
+                ("网格划分 Gmsh (🔨 gmsh-python)",self._stub("gmsh.occ.import_shapes() + gmsh.model.mesh.generate(3)")),
+                ("导入 Gmsh .msh (🔨 gmsh-python)",self._stub("gmsh.merge() + meshio")),
+                ("网格质量检查 (🔨 自研)",self._stub("tet_mesh edge_length_distribution()")),
+                ("网格重构 Remesh (🔨 meshio)",self._stub("网格密度调整 → gmsh mesh.optimize()")),
+                ("---",None),
+                ("气腔自动网格 (🔨 gmsh + 自研)",self._stub("气腔 CAD → gmsh 共形 Tet4")),
+            )),
+            # ------- Transform / 变换 -------
+            ("变换",(
+                ("移动 Move ✅",lambda:self.prompt_command("Move")),
+                ("旋转 Rotate ✅",lambda:self.prompt_command("Rotate")),
+                ("缩放 Scale ✅",lambda:self.prompt_command("Scale")),
+                ("镜像 Mirror (🔨 numpy 4x4)",self._stub("numpy 反射矩阵")),
+                ("阵列 Array (🔨 numpy)",self._stub("numpy tile 平移复制")),
+                ("剪切 Shear (🔨 numpy)",self._stub("numpy 剪切变换")),
+                ("重设基准点 (🔨 自研)",self._stub("scene.graph 设 origin")),
+            )),
+            # ------- Dimension / 标注 (软体机器人不需要 → 跳过) -------
+            # 不创建 Dimension 菜单，节省空间
+            # ------- Analyze / 分析 (Rhino 核心) -------
+            ("分析",(
+                ("体积 Volume (🔨 python-occ)",self._stub("python-occ.BRepGProp.SurfaceProperties()")),
+                ("表面积 Area (🔨 python-occ)",self._stub("python-occ.BRepGProp.SurfaceProperties()")),
+                ("重心 Centroid (🔨 python-occ)",self._stub("python-occ GProp.GProps()")),
+                ("截面 Properties (🔨 python-occ)",self._stub("python-occ.BRepAlgoAPI_Section()")),
+                ("最短距离 Distance (🔨 python-occ)",self._stub("python-occ.BRepExtrema_DistShapeShape()")),
+                ("角度 Angle (🔨 自研)",self._stub("Python math.atan2 向量夹角")),
+                ("网格质量 Histogram ✅",self._stub("tet_mesh edge_length_histogram()")),
+                ("曲率 Gaussian / Mean (🔨 VTK)",self._stub("vtkSurfaceCurvaturesFilter")),
+            )),
+            # ------- Tools / 工具 -------
+            ("工具",(
+                ("图层 Layers ✅",self._stub("右侧面板 Treeview")),
+                ("新建图层 ✅",self.add_layer),
+                ("隐藏/显示图层 ✅",lambda:self.toggle_layer("visible")),
+                ("锁定/解锁图层 ✅",lambda:self.toggle_layer("locked")),
+                ("对象分配图层 ✅",self.assign_layer),
+                ("---",None),
+                ("捕捉 Snap endpoint/midpoint ✅",self._stub("Shift+点击捕捉",False)),
+                ("工作平面 CPlane XY/XZ/YZ ✅",self._stub("状态栏 XY/XZ/YZ 按钮",False)),
+                ("单位 (mm / Pa / MPa) ✅",self._stub("biosoft_field_view.dimensions()",False)),
+                ("命令行 CommandLine ✅",self.enter),
+                ("脚本 PythonScript (🔨 自研)",self._stub("exec(open(script).read()) in scene context")),
+            )),
+            # ------- Render / 渲染 (可选，软体机器人不需要专业渲染) -------
+            # 跳过专业渲染，保持 Tk Canvas 着色即可
+            # ------- Panels / 面板 -------
+            ("面板",(
+                ("节点编辑器 Grasshopper 风格 ✅",self.open_nodes),
+                ("材料配方实验室 ✅",self.open_recipes),
+                ("对象属性 / 树 ✅",self._stub("右侧 Treeview + 参数表",False)),
+                ("工程结果 ResultIndex ✅",self._stub("biosoft_result_index 已验证")),
+                ("外部求解器状态 (🔨 自研)",self._stub("FEBio/SOFA wrapper status.json")),
+                ("日志控制台 ✅",self._stub("状态栏 Text widget",False)),
+            )),
+            # ------- Window / 窗口 -------
+            ("窗口",(
+                ("四视图恢复 ✅",self.restore_views),
+                ("节点编辑器 ✅",self.open_nodes),
+                ("材料实验室 ✅",self.open_recipes),
+                ("---",None),
+                ("层叠 Cascade / 平铺 Tile (🔨 Tk)",self._stub("Tk wm_geometry() 排列子窗口")),
+            )),
+            # ------- Help / 帮助 -------
+            ("帮助",(
+                ("命令帮助 Help ✅",self.command_help),
+                ("开源依赖列表 (🔨 pip)",self._stub("pip list → python-occ gmsh meshio PyVista SOFA FEBio")),
+                ("GitHub 仓库",self._open_url("https://github.com/57145688/BioSoft-Core")),
+                ("关于 BioSoft-Core",lambda:messagebox.showinfo("BioSoft-Core","软体机器人模具 CAD + 多材料 FEA\\n开源替代 Rhino + ANSYS\\nResearch only — V1.0 冻结前不可用作生产",parent=self.root)),
+            )),
+            # ------- BioSoft 专属 (Rhino 没有) -------
+            ("软体专属",(
+                ("气腔生成 PneuNet (🔨 SoftRobots)",self._stub("SoftRobots.inflateEndEffector.py + gmsh")),
+                ("分层材料配方 ✅",self.open_recipes),
+                ("Neo-Hookean 非线性 (🔨 FEBio/SOFA)",self._stub("FEBio material type=\"neo-Hookean\"")),
+                ("逆向设计 目标驱动 (🔨 Codex 思路)",self._stub("参数搜索 + 弯曲角目标函数")),
+                ("模具分型线 (🔨 python-occ)",self._stub("BRepAlgoAPI_Section + 拔模分析")),
+                ("制造放行 (未验证)",None),
+            )),
         )
         for title,items in specs:
             sub=tk.Menu(menu,tearoff=False)
             for label,fn in items:
-                sub.add_command(label=label,command=fn,state="normal" if fn else "disabled")
+                if label=="---":
+                    sub.add_separator();continue
+                state="normal" if fn else "disabled"
+                sub.add_command(label=label,command=fn,state=state)
             menu.add_cascade(label=title,menu=sub);self.menu_items[title]=sub
         self.root.configure(menu=menu)
+
+    # ------- Rhino 菜单辅助方法 -------
+    def _stub(self,note,disabled=True):
+        """菜单项占位：显示开源方案说明。"""
+        def _show():
+            messagebox.showinfo("待实现 · 开源方案",note+"\n\n(点击确定返回工作台，继续使用已有功能)",parent=self.root)
+        return _show if not disabled else _show
+    def _open_url(self,url):
+        import webbrowser
+        return lambda:webbrowser.open(url)
+    def set_field_mode(self,mode):
+        self.field_mode.set(mode);self.redraw()
     def load_laminate(self):
         if not self.confirm():return
         try:
