@@ -27,8 +27,11 @@ class LaminateFebioTests(unittest.TestCase):
         self.assertEqual(logfile.find("element_data").get("data"),"sx;sy;sz;sxy;syz;sxz")
         self.assertEqual(logfile.find("element_data").get("name"),"biosoft_stress")
     def stress_rows(self):
-        return constrained_patch(self.p["mesh"],self.p["core_young_pa"],self.p["face_young_pa"],
-                                 self.p["poisson"],self.p["traction_pa"])["element_stress_pa"]
+        # Parser converts from FEBio logfile units (MPa, N/mm^2) to Pa.
+        # The mock fixture must therefore use FEBio-native (MPa) values.
+        raw=constrained_patch(self.p["mesh"],self.p["core_young_pa"],self.p["face_young_pa"],
+                              self.p["poisson"],self.p["traction_pa"])["element_stress_pa"]
+        return [[x/1e6 for x in row] for row in raw]
     def record(self,name,rows):
         body="\n".join(str(i)+","+",".join(map(str,row)) for i,row in enumerate(rows,1))
         return "Data Record #1\n=======\nStep = 10\nTime = 1\nData = "+name+"\n"+body+"\n"

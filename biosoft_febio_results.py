@@ -53,7 +53,12 @@ def read_final_displacements(log_text,node_count,expected_time=1.0):
 
 def read_final_element_stress(log_text,element_count,expected_time=1.0):
     r=_read_final_records(log_text,"biosoft_stress",6,element_count,expected_time)
-    return {"step":r["step"],"time":r["time"],"element_stress_pa":r["rows"]}
+    # FEBio output convention: material "E" is in MPa, so logfile element_data
+    # stress components (sx;sy;sz;sxy;syz;sxz) come out in MPa (N/mm^2).
+    # Multiply to produce Pa for consistent SI comparison.
+    return {"step":r["step"],"time":r["time"],
+            "element_stress_pa":[[x*1e6 for x in row] for row in r["rows"]],
+            "scope":"FEBio logfile element stress converted from MPa to Pa"}
 
 def review_log(problem,log_text):
     if problem!=traction_problem(problem["mesh"],problem["material"],problem["traction_pa"]):raise ValueError("modified problem")
