@@ -5,22 +5,28 @@ on:
     paths:
       - 'biosoft_cad_toolkit.py'
       - 'biosoft_brep_nodes.py'
+      - 'biosoft_softrobot.py'
       - 'biosoft_graph_document.py'
       - 'biosoft_operations.py'
       - 'tests/test_cad_toolkit.py'
       - 'tests/test_brep_nodes.py'
+      - 'tests/test_softrobot.py'
       - 'tools/design_cli.py'
+      - 'tools/softrobot_cli.py'
       - 'tools/cad_workbench.py'
       - '.github/workflows/cad-toolkit.yml'
   pull_request:
     paths:
       - 'biosoft_cad_toolkit.py'
       - 'biosoft_brep_nodes.py'
+      - 'biosoft_softrobot.py'
       - 'biosoft_graph_document.py'
       - 'biosoft_operations.py'
       - 'tests/test_cad_toolkit.py'
       - 'tests/test_brep_nodes.py'
+      - 'tests/test_softrobot.py'
       - 'tools/design_cli.py'
+      - 'tools/softrobot_cli.py'
       - 'tools/cad_workbench.py'
       - '.github/workflows/cad-toolkit.yml'
 permissions:
@@ -34,6 +40,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install -r requirements-geometry.txt -r requirements-outline.txt
+      - run: python -m pip install -r requirements-geometry.txt -r requirements-outline.txt -r requirements-cad-fea.txt
       - run: python -m pip check
-      - run: python -m unittest tests.test_cad_toolkit tests.test_brep_nodes -v
+      - run: python -m unittest tests.test_cad_toolkit tests.test_brep_nodes tests.test_softrobot -v

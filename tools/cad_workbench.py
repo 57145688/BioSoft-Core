@@ -241,6 +241,7 @@ class Workbench:
                 ("计算当前工程 ✅",self.calculate),
                 ("三层内部基准 ✅",self.load_laminate),
                 ("STEP 小位移有限元 ✅",self.step_fea),
+                ("SOFA 软体气腔（BRep→gmsh→SOFA）✅",self.softrobot),
                 ("SfePy 非线性基准 ✅",self.sfepy_benchmark),
                 ("FEBio / SOFA 状态",lambda:messagebox.showinfo("外部求解器","FEBio 4.13 与 SOFA 26.06 已在本机验证。\nLaminate 位移+应力基准 PASS；反力与界面模型仍 HOLD。\n详见 docs/P52_V08_EXTERNAL_EVIDENCE_20261206.md",parent=self.root)),
                 ("打开结果目录 ✅",self.open_results),
@@ -670,6 +671,33 @@ class Workbench:
         bar=tk.Frame(win);bar.pack(fill="x",padx=10,pady=(0,10))
         ttk.Button(bar,text="打开锁文件",command=lambda:os.startfile(str(CORE/"research/upstreams.lock.json")) if os.name=="nt" else webbrowser.open((CORE/"research/upstreams.lock.json").as_uri())).pack(side="left",padx=3)
         ttk.Button(bar,text="关闭",command=win.destroy).pack(side="right",padx=3)
+    def softrobot(self):
+        values={}
+        for key,title,default in (("outer","外形尺寸 mm (x,y,z)","40,20,10"),("cavity","气腔尺寸 mm (x,y,z)","30,10,4"),
+                                  ("mesh","网格尺寸 mm","2.5"),("pressure","气压 kPa","20"),
+                                  ("young","杨氏模量 kPa","18.34"),("poisson","泊松比",".45"),
+                                  ("duration","时长 s","1.0")):
+            value=simpledialog.askstring("SOFA 软体气腔",title,initialvalue=default,parent=self.root)
+            if value is None:return
+            values[key]=value.strip()
+        try:
+            outer=[float(x) for x in values["outer"].split(",") if x.strip()]
+            cavity=[float(x) for x in values["cavity"].split(",") if x.strip()]
+            if len(outer)!=3 or len(cavity)!=3:raise ValueError("外形/气腔需要三个逗号分隔值")
+            mesh=float(values["mesh"]);pressure=float(values["pressure"]);young=float(values["young"])
+            poisson=float(values["poisson"]);duration=float(values["duration"])
+            out=self.cad_next_dir()/"softrobot"
+            def work():
+                try:
+                    from biosoft_softrobot import build_softrobot
+                    r=build_softrobot(outer,cavity,out,mesh,pressure,young,poisson,duration_s=duration)
+                    msg=f"SOFA 场景生成：{r['nodes']} 节点 / {r['tetrahedra']} 四面体 / 气腔 {r['cavity_triangles']} 面 | {out}"
+                except Exception as e:msg="SOFA 场景失败: "+str(e)
+                self.root.after(0,lambda:self.message(msg))
+            self.message("SOFA 软体气腔场景生成中...")
+            threading.Thread(target=work,daemon=True).start()
+        except Exception as e:
+            self.message("SOFTROBOT ERROR: "+str(e));messagebox.showerror("SOFA 场景失败",str(e),parent=self.root)
     def sfepy_benchmark(self):
         python=CORE/".venv-sfepy"/("Scripts/python.exe" if os.name=="nt" else "bin/python")
         if not python.is_file():

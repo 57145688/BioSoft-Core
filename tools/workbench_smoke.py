@@ -29,7 +29,7 @@ def main():
     try:
         app=Workbench(root);root.update()
         check("initial calculation",not app.scene.stale)
-        for menu,label in (("隐式","SDF 隐式场"),("装配","装配编辑"),("材料","商品参数核对"),("仿真","SfePy 非线性基准"),("制造","凹模与平盖"),("实体","BRep 流程"),("面板","BRep 节点链"),("AI / MCP","AI 提案审查"),("帮助","开源组件与流程"),("软体专属","气腔压力响应")):
+        for menu,label in (("隐式","SDF 隐式场"),("装配","装配编辑"),("材料","商品参数核对"),("仿真","SOFA 软体气腔"),("仿真","SfePy 非线性基准"),("制造","凹模与平盖"),("实体","BRep 流程"),("面板","BRep 节点链"),("AI / MCP","AI 提案审查"),("帮助","开源组件与流程"),("软体专属","气腔压力响应")):
             try:menu_index(app.menu_items[menu],label);found=True
             except Exception:found=False
             check(f"domain menu {menu}: {label}",found)
