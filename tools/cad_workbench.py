@@ -11,6 +11,7 @@ from biosoft_construction import WORLD,to_world,command_from_text,nearest_snap
 from biosoft_laminate_field_view import exterior_field,field_color,face_depth
 from node_editor import NodeEditor
 from recipe_lab import RecipeLab
+import biosoft_cad_toolkit as cad
 
 OPS={"tet_box","linear_material","tet_traction","tet_visual","outline","skeleton","body","mold","material_fit","implicit","implicit_mesh","polyline","silicone_recipe","composite_recipe","recipe_fit","laminate_regions","laminate_recipe","laminate_tet_mesh","laminate_grade_assignment","laminate_material_binding","laminate_constrained_patch"}
 VIEWS=("Top","Perspective","Front","Right")
@@ -24,7 +25,7 @@ class Workbench:
         self.cameras={n:new_camera() for n in VIEWS};self.drag=None;self.geometry=[];self.snap=None;self.projectors={}
         self.history=[];self.history_index=0
         self.show_grid=tk.BooleanVar(value=True)
-        self.field_mode=tk.StringVar(value="wire")
+        self.field_mode=tk.StringVar(value="wire");self.cad_items=[]
         self.install_menus()
         bar=ttk.Frame(root,padding=3);bar.pack(fill="x",padx=6,pady=5)
         for title,fn in (("打开",self.open),("另存",self.save),("计算",self.calculate),("撤销",lambda:self.command({"op":"undo"})),("重做",lambda:self.command({"op":"redo"})),("适配视图",self.fit),("节点编辑",self.open_nodes),("材料配方",self.open_recipes),("三层试样",self.load_laminate)):
@@ -116,11 +117,10 @@ class Workbench:
             ("文件",(
                 ("打开工程... (JSON) ✅",self.open),
                 ("另存工程... (JSON) ✅",self.save),
-                ("导入 STEP / IGES (🔨 python-occ)",self._stub("导入 STEP/IGES → python-occ.read_step() / read_iges()")),
+                ("导入 STEP ✅ (build123d/OCCT)",self.cad_import),
                 ("导入 STL / OBJ (🔨 meshio)",self._stub("导入 STL/OBJ → meshio.read()")),
                 ("导入 Gmsh MSH (🔨 gmsh-python)",self._stub("导入 .msh → gmsh.merge() + meshio")),
-                ("导出 STEP (🔨 python-occ)",self._stub("导出 STEP → python-occ.write_step()")),
-                ("导出 STL (🔨 meshio)",self._stub("导出 STL → meshio.write()")),
+                ("导出 STEP / STL / GLB ✅",self.cad_export),
                 ("导出 FEBio deck ✅",self._stub("tools/febio_laminate_benchmark.py 已生成 .feb")),
                 ("导出 SOFA scene ✅",self._stub("biosoft_sofa 已生成 .scn")),
                 ("---",None),
@@ -173,12 +173,13 @@ class Workbench:
             )),
             # ------- Solid / 实体 -------
             ("实体",(
-                ("立方体 Box ✅",self._stub("tet_box operation")),
-                ("圆柱 Cylinder (🔨 python-occ)",self._stub("python-occ.BRepBuilderAPI_Cylinder()")),
-                ("球 Sphere (🔨 python-occ)",self._stub("python-occ.BRepBuilderAPI_Sphere()")),
-                ("布尔并 Union (🔨 python-occ)",self._stub("python-occ.BRepAlgoAPI_Fuse()")),
-                ("布尔差 Difference (🔨 python-occ)",self._stub("python-occ.BRepAlgoAPI_Cut()")),
-                ("布尔交 Intersect (🔨 python-occ)",self._stub("python-occ.BRepAlgoAPI_Common()")),
+                ("立方体 Box ✅",lambda:self.cad_primitive("box")),
+                ("圆柱 Cylinder ✅",lambda:self.cad_primitive("cylinder")),
+                ("球 Sphere ✅",lambda:self.cad_primitive("sphere")),
+                ("圆锥 Cone ✅",lambda:self.cad_primitive("cone")),
+                ("布尔并 Union ✅",lambda:self.cad_boolean("union")),
+                ("布尔差 Difference ✅",lambda:self.cad_boolean("difference")),
+                ("布尔交 Intersect ✅",lambda:self.cad_boolean("intersection")),
                 ("抽壳 Shell (🔨 python-occ)",self._stub("python-occ.BRepBuilderAPI_Shell()")),
             )),
             # ------- Mesh / 网格 (Rhino 核心 + 软体机器人关键) -------
@@ -193,9 +194,11 @@ class Workbench:
             )),
             # ------- Transform / 变换 -------
             ("变换",(
-                ("移动 Move ✅",lambda:self.prompt_command("Move")),
-                ("旋转 Rotate ✅",lambda:self.prompt_command("Rotate")),
-                ("缩放 Scale ✅",lambda:self.prompt_command("Scale")),
+                ("移动折线 Move ✅",lambda:self.prompt_command("Move")),
+                ("旋转折线 Rotate ✅",lambda:self.prompt_command("Rotate")),
+                ("缩放折线 Scale ✅",lambda:self.prompt_command("Scale")),
+                ("移动 CAD 实体 ✅",lambda:self.cad_transform("move")),
+                ("旋转 CAD 实体 ✅",lambda:self.cad_transform("rotate")),
                 ("镜像 Mirror (🔨 numpy 4x4)",self._stub("numpy 反射矩阵")),
                 ("阵列 Array (🔨 numpy)",self._stub("numpy tile 平移复制")),
                 ("剪切 Shear (🔨 numpy)",self._stub("numpy 剪切变换")),
@@ -205,9 +208,9 @@ class Workbench:
             # 不创建 Dimension 菜单，节省空间
             # ------- Analyze / 分析 (Rhino 核心) -------
             ("分析",(
-                ("体积 Volume (🔨 python-occ)",self._stub("python-occ.BRepGProp.SurfaceProperties()")),
-                ("表面积 Area (🔨 python-occ)",self._stub("python-occ.BRepGProp.SurfaceProperties()")),
-                ("重心 Centroid (🔨 python-occ)",self._stub("python-occ GProp.GProps()")),
+                ("体积 Volume ✅",lambda:self.cad_analyze("volume")),
+                ("表面积 Area ✅",lambda:self.cad_analyze("area")),
+                ("重心 Centroid ✅",lambda:self.cad_analyze("centroid")),
                 ("截面 Properties (🔨 python-occ)",self._stub("python-occ.BRepAlgoAPI_Section()")),
                 ("最短距离 Distance (🔨 python-occ)",self._stub("python-occ.BRepExtrema_DistShapeShape()")),
                 ("角度 Angle (🔨 自研)",self._stub("Python math.atan2 向量夹角")),
@@ -221,6 +224,7 @@ class Workbench:
                 ("隐藏/显示图层 ✅",lambda:self.toggle_layer("visible")),
                 ("锁定/解锁图层 ✅",lambda:self.toggle_layer("locked")),
                 ("对象分配图层 ✅",self.assign_layer),
+                ("隐藏/显示 CAD 实体 ✅",self.cad_toggle),
                 ("---",None),
                 ("捕捉 Snap endpoint/midpoint ✅",self._stub("Shift+点击捕捉",False)),
                 ("工作平面 CPlane XY/XZ/YZ ✅",self._stub("状态栏 XY/XZ/YZ 按钮",False)),
@@ -285,6 +289,108 @@ class Workbench:
         return lambda:webbrowser.open(url)
     def set_field_mode(self,mode):
         self.field_mode.set(mode);self.redraw()
+    def _cad_floats(self,text,count):
+        vals=[float(x) for x in text.replace("，",",").split(",") if x.strip()]
+        if len(vals)!=count:raise ValueError(f"需要 {count} 个逗号分隔的数值")
+        return vals
+    def cad_next_dir(self):
+        from datetime import datetime
+        d=CORE/"outputs"/"cad"/datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+        d.mkdir(parents=True,exist_ok=False);return d
+    def cad_add(self,name,shape):
+        self.cad_items.append({"name":name,"shape":shape,"preview":cad.preview(shape),"visible":True})
+    def cad_primitive(self,kind):
+        prompts={"box":("立方体：长,宽,高 (mm)","40,20,10",3),
+                 "cylinder":("圆柱：半径,高 (mm)","10,30",2),
+                 "sphere":("球：半径 (mm)","10",1),
+                 "cone":("圆锥：底半径,顶半径,高 (mm)","10,2,30",3)}
+        title,default,count=prompts[kind]
+        text=simpledialog.askstring("新建 "+kind,title,initialvalue=default,parent=self.root)
+        if text is None:return
+        try:
+            shape=cad.primitive(kind,self._cad_floats(text,count))
+            n=sum(1 for c in self.cad_items if c["name"].startswith(kind+"_"))+1
+            name=f"{kind}_{n}";folder=self.cad_next_dir()/name
+            cad.export(shape,folder,name);self.cad_add(name,shape)
+            a=cad.analyze(shape)
+            self.message(f"CAD {name}: 体积 {a['volume_mm3']:.6g} mm³ | 面积 {a['area_mm2']:.6g} mm² | {folder}")
+            self.refresh()
+        except Exception as e:
+            self.message("CAD ERROR: "+str(e));messagebox.showerror("CAD 操作失败",str(e),parent=self.root)
+    def cad_import(self):
+        path=filedialog.askopenfilename(title="导入 STEP",filetypes=[("STEP","*.step *.stp"),("All files","*.*")])
+        if not path:return
+        try:
+            shape=cad.import_brep(path)
+            base=Path(path).stem;name=base;n=1
+            while any(c["name"]==name for c in self.cad_items):n+=1;name=f"{base}_{n}"
+            self.cad_add(name,shape);a=cad.analyze(shape)
+            self.message(f"CAD 导入 {name}: 体积 {a['volume_mm3']:.6g} mm³ | 实体 {a['solid_count']} | {path}")
+            self.refresh()
+        except Exception as e:
+            self.message("CAD IMPORT ERROR: "+str(e));messagebox.showerror("STEP 导入失败",str(e),parent=self.root)
+    def cad_export(self):
+        if not self.cad_items:
+            messagebox.showinfo("导出 CAD","当前没有 CAD 实体",parent=self.root);return
+        folder=filedialog.askdirectory(title="选择导出目录")
+        if not folder:return
+        try:
+            from datetime import datetime
+            out=Path(folder)/("biosoft-cad-"+datetime.now().strftime("%Y%m%d-%H%M%S"))
+            out.mkdir(parents=True,exist_ok=False)
+            for c in self.cad_items:cad.export(c["shape"],out,c["name"])
+            self.message(f"CAD 导出 {len(self.cad_items)} 个实体 → {out}")
+            messagebox.showinfo("导出完成",f"STEP / STL / GLB 已写入\n{out}",parent=self.root)
+        except Exception as e:
+            self.message("CAD EXPORT ERROR: "+str(e));messagebox.showerror("导出失败",str(e),parent=self.root)
+    def cad_analyze(self,kind):
+        if not self.cad_items:
+            messagebox.showinfo("分析","当前没有 CAD 实体",parent=self.root);return
+        for c in self.cad_items:
+            a=cad.analyze(c["shape"])
+            value={"volume":f"{a['volume_mm3']:.7g} mm³","area":f"{a['area_mm2']:.7g} mm²",
+                   "centroid":"["+", ".join(f"{x:.6g}" for x in a['centroid_mm'])+"] mm"}[kind]
+            self.message(f"CAD {c['name']} {kind}: {value}")
+    def cad_boolean(self,op):
+        if len(self.cad_items)<2:
+            messagebox.showinfo("布尔运算","至少需要两个 CAD 实体",parent=self.root);return
+        listing="\n".join(f"{i+1}: {c['name']}" for i,c in enumerate(self.cad_items))
+        text=simpledialog.askstring("布尔 "+op,listing+"\n输入两个序号（如 1,2）",initialvalue="1,2",parent=self.root)
+        if text is None:return
+        try:
+            idx=[int(x) for x in text.replace("，",",").split(",") if x.strip()]
+            if len(idx)!=2 or len(set(idx))!=2 or any(not 1<=i<=len(self.cad_items) for i in idx):
+                raise ValueError("需要两个不同的有效序号")
+            shape=cad.boolean(op,self.cad_items[idx[0]-1]["shape"],self.cad_items[idx[1]-1]["shape"])
+            n=sum(1 for c in self.cad_items if c["name"].startswith(op+"_"))+1
+            name=f"{op}_{n}";self.cad_add(name,shape);a=cad.analyze(shape)
+            self.message(f"CAD {name}: 体积 {a['volume_mm3']:.7g} mm³ | 面积 {a['area_mm2']:.7g} mm²")
+            self.refresh()
+        except Exception as e:
+            self.message("CAD BOOLEAN ERROR: "+str(e));messagebox.showerror("布尔运算失败",str(e),parent=self.root)
+    def cad_transform(self,op):
+        if not self.cad_items:
+            messagebox.showinfo("变换","当前没有 CAD 实体",parent=self.root);return
+        listing="\n".join(f"{i+1}: {c['name']}" for i,c in enumerate(self.cad_items))
+        text=simpledialog.askstring("变换",listing+"\n输入实体序号",initialvalue=str(len(self.cad_items)),parent=self.root)
+        if text is None:return
+        try:
+            i=int(text.strip())-1
+            if not 0<=i<len(self.cad_items):raise ValueError("无效序号")
+            title="移动 dx,dy,dz (mm)" if op=="move" else "旋转 rx,ry,rz (deg)"
+            values=simpledialog.askstring("变换",title,initialvalue="10,0,0" if op=="move" else "0,0,45",parent=self.root)
+            if values is None:return
+            item=self.cad_items[i]
+            item["shape"]=cad.transform(item["shape"],op,self._cad_floats(values,3))
+            item["preview"]=cad.preview(item["shape"])
+            self.message(f"CAD {item['name']} {op} 完成");self.refresh()
+        except Exception as e:
+            self.message("CAD TRANSFORM ERROR: "+str(e));messagebox.showerror("变换失败",str(e),parent=self.root)
+    def cad_toggle(self):
+        if not self.cad_items:return
+        show=not any(c["visible"] for c in self.cad_items)
+        for c in self.cad_items:c["visible"]=show
+        self.message("CAD 实体 "+("显示" if show else "隐藏"));self.redraw()
     def load_laminate(self):
         if not self.confirm():return
         try:
@@ -479,8 +585,9 @@ class Workbench:
         if not hasattr(self,"tree"):return
         objects=self.geometry
         field=self.current_field()
-        if self.field_mode.get()!="wire":objects=[]
-        allpts=[p for _,rec in objects for p in rec["points_mm"]]
+        cad_records=[("cad:"+c["name"],c["preview"]) for c in self.cad_items if c["visible"]]
+        if self.field_mode.get()!="wire":objects=[];cad_records=[]
+        allpts=[p for _,rec in objects+cad_records for p in rec["points_mm"]]
         if field:allpts=field[1]["points"]
         if allpts:
             lo=[min(p[i] for p in allpts) for i in range(3)];hi=[max(p[i] for p in allpts) for i in range(3)]
@@ -506,9 +613,9 @@ class Workbench:
                             x,y=screen(to_world(plane,p));u,v=screen(to_world(plane,q))
                             c.create_line(x,y,u,v,fill="#919da9" if j==0 else "#b4bac2")
                 except ValueError:pass
-            for k,rec in objects:
+            for k,rec in objects+cad_records:
                 xy=[(w/2+cam["pan"][0]+x*scale,h/2+cam["pan"][1]-y*scale) for x,y in project(rec["points_mm"],name,center,extent,cam["azimuth"],cam["elevation"])]
-                color="#db8b21" if k==self.scene.selection else rec.get("color","#39596e")
+                color="#0f766e" if k.startswith("cad:") else "#db8b21" if k==self.scene.selection else rec.get("color","#39596e")
                 for a,b in rec["edges"]:c.create_line(*xy[a],*xy[b],fill=color,width=2 if k==self.scene.selection else 1,tags=("obj:"+k,))
             if field:
                 key,data=field;pts=data["points"]
@@ -524,9 +631,10 @@ class Workbench:
             if self.snap and self.field_mode.get()=="wire":
                 x,y=screen(self.snap["point_mm"]);c.create_oval(x-4,y-4,x+4,y+4,outline="#bd5722",width=2)
             c.create_text(8,8,anchor="nw",text="CPlane "+plane["plane"],fill="#344555")
-            if not objects and not field:c.create_text(w/2,h/2,text="No current visible result; Calculate / select result",fill="#44515d")
-            elif objects:
+            if not objects and not field and not cad_records:c.create_text(w/2,h/2,text="No current visible result; Calculate / select result",fill="#44515d")
+            elif objects or cad_records:
                 labels=sorted(set(r["representation"] for _,r in objects))
+                if cad_records:labels.append("CAD BRep")
                 text=" / ".join(labels)
                 if any(r["sampled"] for _,r in objects):text+=" | sampled edges"
                 c.create_text(8,h-8,anchor="sw",text=text,fill="#344555")
