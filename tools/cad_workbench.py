@@ -1,7 +1,7 @@
 """Tk desktop candidate: shared scene, four real projections of computed geometry."""
 import tkinter as tk
 from tkinter import ttk,filedialog,messagebox,simpledialog
-import json,sys,math
+import json,sys,math,os,subprocess,threading,webbrowser
 from pathlib import Path
 CORE=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(CORE))
@@ -153,6 +153,7 @@ class Workbench:
             )),
             # ------- Curve / 曲线 (Rhino 核心) -------
             ("曲线",(
+                ("轮廓与骨架（JSON）✅",self.outline_pipeline),
                 ("直线 Line ✅",lambda:self.prompt_command("Line")),
                 ("折线 Polyline ✅",lambda:self.prompt_command("Polyline")),
                 ("样条 Spline / NURBS (🔨 python-occ)",self._stub("python-occ.BRepBuilderAPI_MakeCurve()")),
@@ -173,6 +174,7 @@ class Workbench:
             )),
             # ------- Solid / 实体 -------
             ("实体",(
+                ("轮廓拉伸实体 ✅",self.outline_pipeline),
                 ("立方体 Box ✅",lambda:self.cad_primitive("box")),
                 ("圆柱 Cylinder ✅",lambda:self.cad_primitive("cylinder")),
                 ("球 Sphere ✅",lambda:self.cad_primitive("sphere")),
@@ -218,6 +220,33 @@ class Workbench:
                 ("网格质量 Histogram ✅",self._stub("tet_mesh edge_length_histogram()")),
                 ("曲率 Gaussian / Mean (🔨 VTK)",self._stub("vtkSurfaceCurvaturesFilter")),
             )),
+            # ------- Domain menus required by docs/UI_WORKBENCH_REQUIREMENTS.md -------
+            ("隐式",(
+                ("节点编辑器（implicit / implicit_mesh）✅",self.open_nodes),
+                ("SDF 隐式场说明",lambda:messagebox.showinfo("隐式场","在节点编辑器添加 implicit 或 implicit_mesh 节点。\n当前为研究级 SDF 重建，不是精确 BRep。",parent=self.root)),
+            )),
+            ("装配",(
+                ("节点编辑器（装配树 / 腱绳 / 卷筒）✅",self.open_nodes),
+                ("装配编辑（待接入）",self._stub("装配树与腱绳节点已在 typed graph 中注册；三维联动待接入")),
+            )),
+            ("材料",(
+                ("材料试样与拟合 ✅",self.open_material),
+                ("多硬度硅胶配方 ✅",self.open_recipes),
+                ("分层材料配方 ✅",self.open_recipes),
+                ("材料商品库（待实现）",self._stub("biosoft_material_library 已验证；商品库 UI 待接入")),
+            )),
+            ("仿真",(
+                ("计算当前工程 ✅",self.calculate),
+                ("三层内部基准 ✅",self.load_laminate),
+                ("STEP 小位移有限元 ✅",self.step_fea),
+                ("FEBio / SOFA 状态",lambda:messagebox.showinfo("外部求解器","FEBio 4.13 与 SOFA 26.06 已在本机验证。\nLaminate 位移+应力基准 PASS；反力与界面模型仍 HOLD。\n详见 docs/P52_V08_EXTERNAL_EVIDENCE_20261206.md",parent=self.root)),
+                ("打开结果目录 ✅",self.open_results),
+            )),
+            ("制造",(
+                ("凹模与平盖（平面铸造）✅",self.fabrication),
+                ("分型与倒扣筛查 ✅",self.demold),
+                ("制造放行（未验证）",None),
+            )),
             # ------- Tools / 工具 -------
             ("工具",(
                 ("图层 Layers ✅",self._stub("右侧面板 Treeview")),
@@ -231,6 +260,8 @@ class Workbench:
                 ("工作平面 CPlane XY/XZ/YZ ✅",self._stub("状态栏 XY/XZ/YZ 按钮",False)),
                 ("单位 (mm / Pa / MPa) ✅",self._stub("biosoft_field_view.dimensions()",False)),
                 ("命令行 CommandLine ✅",self.enter),
+                ("结果浏览器 ✅",self.open_results),
+                ("AI 提案审查（待接入）",self._stub("biosoft_agent_jobs 已实现；Tk 审查 UI 待接入")),
                 ("脚本 PythonScript (🔨 自研)",self._stub("exec(open(script).read()) in scene context")),
             )),
             # ------- Render / 渲染 (可选，软体机器人不需要专业渲染) -------
@@ -261,12 +292,12 @@ class Workbench:
             )),
             # ------- BioSoft 专属 (Rhino 没有) -------
             ("软体专属",(
-                ("气腔生成 PneuNet (🔨 SoftRobots)",self._stub("SoftRobots.inflateEndEffector.py + gmsh")),
+                ("气腔压力响应（等温）✅",self.pneumatic),
                 ("分层材料配方 ✅",self.open_recipes),
-                ("Neo-Hookean 非线性 (🔨 FEBio/SOFA)",self._stub("FEBio material type=\"neo-Hookean\"")),
-                ("逆向设计 目标驱动 (🔨 Codex 思路)",self._stub("参数搜索 + 弯曲角目标函数")),
-                ("模具分型线 (🔨 python-occ)",self._stub("BRepAlgoAPI_Section + 拔模分析")),
-                ("制造放行 (未验证)",None),
+                ("Neo-Hookean 非线性",lambda:messagebox.showinfo("非线性","FEBio 4.13 已在本机验证 Neo-Hookean 分层基准。\n大应变与界面本构仍 HOLD。",parent=self.root)),
+                ("逆向设计 目标驱动（待实现）",self._stub("参数搜索 + 弯曲角目标函数")),
+                ("模具分型线 / 倒扣筛查 ✅",self.demold),
+                ("制造放行（未验证）",None),
             )),
         )
         for title,items in specs:
@@ -392,6 +423,101 @@ class Workbench:
         show=not any(c["visible"] for c in self.cad_items)
         for c in self.cad_items:c["visible"]=show
         self.message("CAD 实体 "+("显示" if show else "隐藏"));self.redraw()
+    def open_material(self):
+        from material_lab import MaterialLab
+        MaterialLab(self.root)
+    def open_results(self):
+        p=CORE/"outputs";p.mkdir(exist_ok=True)
+        if os.name=="nt":os.startfile(str(p))
+        else:webbrowser.open(p.as_uri())
+    def outline_pipeline(self):
+        path=filedialog.askopenfilename(title="选择轮廓 JSON",filetypes=[("JSON","*.json"),("All files","*.*")])
+        if not path:return
+        scale=simpledialog.askstring("轮廓与骨架","单位比例 mm/unit",initialvalue="1",parent=self.root)
+        thickness=simpledialog.askstring("轮廓与骨架","实体厚度 mm",initialvalue="5",parent=self.root)
+        pitch=simpledialog.askstring("轮廓与骨架","骨架间距 mm",initialvalue="0.5",parent=self.root)
+        if None in (scale,thickness,pitch):return
+        try:
+            from biosoft_outline import load_outline,extrude_outline
+            from biosoft_skeleton import skeleton
+            poly=load_outline(Path(path),self._cad_floats(scale,1)[0])
+            graph=skeleton(poly,self._cad_floats(pitch,1)[0])
+            shape=extrude_outline(poly,self._cad_floats(thickness,1)[0])
+            out=self.cad_next_dir()/"outline";out.mkdir(parents=True,exist_ok=True)
+            (out/"skeleton.json").write_text(json.dumps(graph,indent=2),encoding="utf-8")
+            cad.export(shape,out,"outline");self.cad_add("outline_body",shape)
+            a=cad.analyze(shape)
+            self.message(f"轮廓与骨架完成：{len(graph.get('nodes',[]))} 节点 | 体积 {a['volume_mm3']:.6g} mm³ | {out}")
+            self.refresh()
+        except Exception as e:
+            self.message("OUTLINE ERROR: "+str(e));messagebox.showerror("轮廓与骨架失败",str(e),parent=self.root)
+    def fabrication(self):
+        path=filedialog.askopenfilename(title="选择轮廓 JSON",filetypes=[("JSON","*.json"),("All files","*.*")])
+        if not path:return
+        fields={}
+        for key,title,default in (("scale","单位比例 mm/unit","1"),("thickness","实体厚度 mm","5"),("border","模具边距 mm","5"),("floor","模具底厚 mm","3")):
+            value=simpledialog.askstring("凹模与平盖",title,initialvalue=default,parent=self.root)
+            if value is None:return
+            fields[key]=self._cad_floats(value,1)[0]
+        try:
+            from biosoft_outline import load_outline
+            from biosoft_fabrication import mold_candidates
+            outline=load_outline(Path(path),fields["scale"])
+            tray,lid=mold_candidates(outline,fields["thickness"],fields["border"],fields["floor"])
+            out=self.cad_next_dir()/"fabrication"
+            cad.export(tray,out/"tray","tray");cad.export(lid,out/"flat_cover","flat_cover")
+            self.cad_add("mold_tray",tray);self.cad_add("mold_cover",lid)
+            self.message(f"凹模与平盖已生成：{out} | 未验证制造放行")
+            self.refresh()
+        except Exception as e:
+            self.message("FABRICATION ERROR: "+str(e));messagebox.showerror("凹模生成失败",str(e),parent=self.root)
+    def demold(self):
+        stl=filedialog.askopenfilename(title="选择已验证 STL",filetypes=[("STL","*.stl"),("All files","*.*")])
+        if not stl:return
+        axis=simpledialog.askstring("分型筛查","分型轴 x/y/z",initialvalue="x",parent=self.root)
+        plane=simpledialog.askstring("分型筛查","分型面位置 mm",initialvalue="0",parent=self.root)
+        pitch=simpledialog.askstring("分型筛查","采样间距 mm (0.25–5)",initialvalue="1",parent=self.root)
+        if None in (axis,plane,pitch):return
+        try:
+            axis=axis.strip().lower()
+            if axis not in ("x","y","z"):raise ValueError("轴必须是 x/y/z")
+            plane_v=self._cad_floats(plane,1)[0];pitch_v=self._cad_floats(pitch,1)[0]
+            out=self.cad_next_dir()/"demold"
+            def work():
+                try:
+                    from biosoft_demold import screen_verified
+                    r=screen_verified(stl,out,axis,plane_v,pitch_v)
+                    msg=f"分型筛查 {r['status']} | 阻挡 {r['blocked_rays']}/{r['occupied_rays']} | {out}"
+                except Exception as e:msg="分型筛查失败: "+str(e)
+                self.root.after(0,lambda:self.message(msg))
+            self.message("分型筛查运行中...")
+            threading.Thread(target=work,daemon=True).start()
+        except Exception as e:
+            self.message("DEMOLD ERROR: "+str(e));messagebox.showerror("分型筛查失败",str(e),parent=self.root)
+    def step_fea(self):
+        step=filedialog.askopenfilename(title="选择已验证 STEP",filetypes=[("STEP","*.step *.stp"),("All files","*.*")])
+        if not step:return
+        out=self.cad_next_dir()/"step_fea"
+        self._run_cli([sys.executable,"-u",str(CORE/"tools/step_fea_cli.py"),step,"--output",str(out)],"STEP 小位移有限元")
+    def pneumatic(self):
+        text=simpledialog.askstring("气腔压力响应","p0_abs_pa, v0_m3, v1_m3",initialvalue="101325,0.00001,0.000012",parent=self.root)
+        if text is None:return
+        try:
+            from biosoft_pneumatic import sealed_chamber
+            r=sealed_chamber(*self._cad_floats(text,3))
+            messagebox.showinfo("气腔压力响应",f"绝对压力 {r['pressure_abs_pa']:.6g} Pa\n表压 {r['pressure_gauge_pa']:.6g} Pa\n{r['scope']}",parent=self.root)
+        except Exception as e:
+            self.message("PNEUMATIC ERROR: "+str(e));messagebox.showerror("气腔计算失败",str(e),parent=self.root)
+    def _run_cli(self,args,title):
+        def work():
+            try:
+                p=subprocess.run(args,cwd=str(CORE),capture_output=True,text=True,timeout=600)
+                text=((p.stdout or "")+(p.stderr or "")).strip()
+                msg=f"{title}: exit {p.returncode} | {text[-500:]}"
+            except Exception as e:msg=f"{title} ERROR: {e}"
+            self.root.after(0,lambda:self.message(msg))
+        self.message(title+" 运行中...")
+        threading.Thread(target=work,daemon=True).start()
     def load_laminate(self):
         if not self.confirm():return
         try:
