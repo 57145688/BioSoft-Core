@@ -15,6 +15,13 @@ def main():
     def check(name,condition):
         if not condition:raise AssertionError(name)
         checks.append(name)
+    def menu_index(menu,text):
+        """Locate a menu entry by label instead of a fragile positional index."""
+        for i in range(menu.index("end")+1):
+            try:label=menu.entrycget(i,"label")
+            except tk.TclError:continue
+            if text in label:return i
+        raise AssertionError("menu item not found: "+text)
     def capture(name):
         root.update_idletasks();root.update()
         if a.capture_x11:
@@ -22,27 +29,27 @@ def main():
     try:
         app=Workbench(root);root.update()
         check("initial calculation",not app.scene.stale)
-        app.menu_items["文件"].invoke(2);root.update()
+        app.menu_items["文件"].invoke(menu_index(app.menu_items["文件"],"打开三层试样"));root.update()
         check("file menu opens laminate example",not app.scene.stale and "FE" in app.scene.snapshot()["layers"])
         check("four mapped viewports",all(app.views[v][1].winfo_ismapped() for v in VIEWS))
         check("computed mesh displayed",len([r for k,r in app.geometry if k=="mesh"])==3)
         check("all views draw actual mesh edges",all(app.views[v][1].find_withtag("obj:mesh") for v in VIEWS))
-        app.menu_items["视图"].invoke(1);root.update()
+        app.menu_items["视图"].invoke(menu_index(app.menu_items["视图"],"透视图"));root.update()
         check("maximize",app.maximized=="Perspective" and app.views["Perspective"][1].winfo_ismapped() and not app.views["Top"][1].winfo_ismapped())
-        app.menu_items["窗口"].invoke(0);root.update()
+        app.menu_items["窗口"].invoke(menu_index(app.menu_items["窗口"],"四视图恢复"));root.update()
         check("restore four views",all(app.views[v][1].winfo_ismapped() for v in VIEWS))
         app.tree.selection_set("mesh");root.update()
         check("tree selection shared",app.scene.selection=="mesh")
-        app.menu_items["工具"].invoke(0);root.update()
+        app.menu_items["工具"].invoke(menu_index(app.menu_items["工具"],"隐藏/显示图层"));root.update()
         check("menu toggles actual layer",not app.scene.snapshot()["layers"]["FE"]["visible"])
-        app.menu_items["编辑"].invoke(0);root.update()
+        app.menu_items["编辑"].invoke(menu_index(app.menu_items["编辑"],"撤销"));root.update()
         check("undo restores layer",app.scene.snapshot()["layers"]["FE"]["visible"])
-        app.menu_items["曲线"].invoke(0)
+        app.menu_items["曲线"].invoke(menu_index(app.menu_items["曲线"],"直线"));
         check("line menu prepares command",app.entry.get()=="Line ")
         app.entry.insert("end","smoke_line 0,0,0 20,0,0");app.enter()
-        app.menu_items["仿真"].invoke(0);root.update()
+        app.menu_items["网格"].invoke(menu_index(app.menu_items["网格"],"计算当前工程"));root.update()
         check("line command creates computed geometry",any(k=="smoke_line" for k,r in app.geometry))
-        app.menu_items["编辑"].invoke(0);app.calculate();root.update()
+        app.menu_items["编辑"].invoke(menu_index(app.menu_items["编辑"],"撤销"));app.calculate();root.update()
         check("undo deletes line",not any(n["id"]=="smoke_line" for n in app.scene.snapshot()["graph"]["nodes"]))
         app.tree.selection_set("laminate");root.update()
         check("editable parameter table",app.property_table.exists("p:length_mm"))
@@ -72,12 +79,12 @@ def main():
         app.apply_property("laminate","length_mm","80");root.update()
         check("stale result not displayed",app.current_field() is None and not any(app.views[v][1].find_withtag("fe-field") for v in VIEWS))
         app.command({"op":"undo"});app.calculate();app.field_mode.set("wire");app.redraw();root.update()
-        app.menu_items["节点编辑"].invoke(0);root.update()
+        app.menu_items["面板"].invoke(menu_index(app.menu_items["面板"],"节点编辑器"));root.update()
         editor=next(w for w in root.winfo_children() if type(w).__name__=="NodeEditor")
         check("node editor opens",editor.winfo_ismapped() and len(editor.doc["nodes"])==5)
         capture("node-editor.png")
         editor.destroy()
-        app.menu_items["材料"].invoke(0);root.update()
+        app.menu_items["面板"].invoke(menu_index(app.menu_items["面板"],"材料配方实验室"));root.update()
         lab=next(w for w in root.winfo_children() if type(w).__name__=="RecipeLab")
         check("material recipe lab opens",lab.winfo_ismapped())
         capture("recipe-lab.png")

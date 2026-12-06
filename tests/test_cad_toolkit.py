@@ -1,8 +1,11 @@
 """CAD toolkit contract tests: primitives, booleans, transforms, STEP roundtrip."""
-import math,tempfile,unittest
+import importlib.util,math,tempfile,unittest
 from pathlib import Path
 import biosoft_cad_toolkit as cad
 
+HAS_BUILD123D=importlib.util.find_spec("build123d") is not None
+
+@unittest.skipUnless(HAS_BUILD123D,"build123d not installed (lightweight QA)")
 class CadToolkitTests(unittest.TestCase):
     def test_primitive_and_analyze(self):
         box=cad.primitive("box",[10,10,10])

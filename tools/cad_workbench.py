@@ -184,6 +184,7 @@ class Workbench:
             )),
             # ------- Mesh / 网格 (Rhino 核心 + 软体机器人关键) -------
             ("网格",(
+                ("计算当前工程 ✅",self.calculate),
                 ("四面体 Tet4 共形网格 ✅",lambda:self.load_laminate()),
                 ("网格划分 Gmsh (🔨 gmsh-python)",self._stub("gmsh.occ.import_shapes() + gmsh.model.mesh.generate(3)")),
                 ("导入 Gmsh .msh (🔨 gmsh-python)",self._stub("gmsh.merge() + meshio")),
