@@ -1,6 +1,6 @@
 """Tk desktop candidate: shared scene, four real projections of computed geometry."""
 import tkinter as tk
-from tkinter import ttk,filedialog,messagebox
+from tkinter import ttk,filedialog,messagebox,simpledialog
 import json,sys,math
 from pathlib import Path
 CORE=Path(__file__).resolve().parents[1]
@@ -11,29 +11,48 @@ from biosoft_construction import WORLD,to_world,command_from_text,nearest_snap
 from node_editor import NodeEditor
 from recipe_lab import RecipeLab
 
-OPS={"tet_box","linear_material","tet_traction","tet_visual","outline","skeleton","body","mold","material_fit","implicit","implicit_mesh","polyline","silicone_recipe","composite_recipe","recipe_fit","laminate_regions","laminate_recipe"}
+OPS={"tet_box","linear_material","tet_traction","tet_visual","outline","skeleton","body","mold","material_fit","implicit","implicit_mesh","polyline","silicone_recipe","composite_recipe","recipe_fit","laminate_regions","laminate_recipe","laminate_tet_mesh","laminate_grade_assignment","laminate_material_binding","laminate_constrained_patch"}
 VIEWS=("Top","Perspective","Front","Right")
 
 
 class Workbench:
     def __init__(self,root):
-        self.root=root;root.title("BioSoft | CAD Workbench candidate");root.geometry("1260x820")
-        self.scene=Scene(graph=json.loads((CORE/"examples/tet_traction_demo.json").read_text()))
+        self.root=root;root.title("BioSoft-Core | 工程设计工作台 · 开发版");root.geometry("1420x900");root.minsize(1000,680)
+        self.scene=Scene(graph=json.loads((CORE/"examples/laminate_patch_demo.json").read_text()))
         self.saved=self.scene.snapshot();self.maximized=None
         self.cameras={n:new_camera() for n in VIEWS};self.drag=None;self.geometry=[];self.snap=None;self.projectors={}
-        bar=ttk.Frame(root);bar.pack(fill="x",padx=6,pady=5)
-        for title,fn in (("Open",self.open),("Save As",self.save),("Calculate",self.calculate),("Undo",lambda:self.command({"op":"undo"})),("Redo",lambda:self.command({"op":"redo"})),("Fit",self.fit),("Nodes",self.open_nodes),("Recipes",self.open_recipes)):
+        self.history=[];self.history_index=0
+        self.show_grid=tk.BooleanVar(value=True)
+        self.install_menus()
+        bar=ttk.Frame(root,padding=3);bar.pack(fill="x",padx=6,pady=5)
+        for title,fn in (("打开",self.open),("另存",self.save),("计算",self.calculate),("撤销",lambda:self.command({"op":"undo"})),("重做",lambda:self.command({"op":"redo"})),("适配视图",self.fit),("节点编辑",self.open_nodes),("材料配方",self.open_recipes),("三层试样",self.load_laminate)):
             ttk.Button(bar,text=title,command=fn).pack(side="left",padx=2)
         self.snap_mode=tk.StringVar(value="endpoint")
-        ttk.Label(bar,text="Shift+click snap:").pack(side="left",padx=(8,2))
+        ttk.Label(bar,text="捕捉 Shift+点击:").pack(side="left",padx=(8,2))
         ttk.Combobox(bar,textvariable=self.snap_mode,values=("endpoint","midpoint"),state="readonly",width=10).pack(side="left")
-        self.pane=ttk.Panedwindow(root,orient="horizontal");self.pane.pack(fill="both",expand=True)
+        self.log=tk.Text(root,height=3,state="disabled",bg="#edf0f4");self.log.pack(fill="x",padx=6)
+        row=ttk.Frame(root);row.pack(fill="x",padx=6,pady=4)
+        ttk.Label(row,text="命令:").pack(side="left")
+        self.entry=ttk.Entry(row);self.entry.pack(side="left",fill="x",expand=True);self.entry.bind("<Return>",self.enter)
+        self.entry.bind("<Escape>",lambda e:self.entry.delete(0,"end"))
+        self.entry.bind("<Up>",lambda e:self.recall(-1));self.entry.bind("<Down>",lambda e:self.recall(1))
+        ttk.Button(row,text="执行",command=self.enter).pack(side="left")
+        middle=ttk.Frame(root);middle.pack(fill="both",expand=True)
+        left=ttk.Frame(middle,padding=4);left.pack(side="left",fill="y")
+        ttk.Label(left,text="建模工具").pack(pady=4)
+        for label,verb in (("直线","Line"),("折线","Polyline"),("移动","Move"),("旋转","Rotate"),("缩放","Scale")):
+            ttk.Button(left,text=label,width=9,command=lambda v=verb:self.prompt_command(v)).pack(fill="x",pady=2)
+        ttk.Separator(left).pack(fill="x",pady=8)
+        ttk.Button(left,text="适配视图",command=self.fit).pack(fill="x",pady=2)
+        ttk.Button(left,text="隐藏图层",command=lambda:self.toggle_layer("visible")).pack(fill="x",pady=2)
+        ttk.Button(left,text="锁定图层",command=lambda:self.toggle_layer("locked")).pack(fill="x",pady=2)
+        self.pane=ttk.Panedwindow(middle,orient="horizontal");self.pane.pack(fill="both",expand=True)
         self.stage=ttk.Frame(self.pane);self.pane.add(self.stage,weight=4)
         self.panel=ttk.Frame(self.pane,padding=8);self.pane.add(self.panel,weight=1)
         self.views={}
         for i,name in enumerate(VIEWS):
             f=ttk.Frame(self.stage);f.grid(row=i//2,column=i%2,sticky="nsew",padx=1,pady=1)
-            title=ttk.Label(f,text=name+"  ·  double-click to maximize");title.pack(fill="x")
+            title=ttk.Label(f,text=name+"  ·  双击最大化");title.pack(fill="x")
             title.bind("<Double-1>",lambda e,n=name:self.maximize(n))
             c=tk.Canvas(f,bg="#c7cbd1",highlightthickness=0);c.pack(fill="both",expand=True)
             c.bind("<Configure>",lambda e:self.redraw())
@@ -50,24 +69,102 @@ class Workbench:
             c.bind("<ButtonRelease-3>",lambda e:self.end_drag())
             self.views[name]=(f,c)
         for i in range(2):self.stage.rowconfigure(i,weight=1);self.stage.columnconfigure(i,weight=1)
-        ttk.Label(self.panel,text="Objects / layers").pack(anchor="w")
+        ttk.Label(self.panel,text="工程对象 / 图层").pack(anchor="w")
         self.tree=ttk.Treeview(self.panel,columns=("layer","state"),show="tree headings",height=12)
-        self.tree.heading("#0",text="Object");self.tree.heading("layer",text="Layer");self.tree.heading("state",text="State")
+        self.tree.heading("#0",text="对象");self.tree.heading("layer",text="图层");self.tree.heading("state",text="状态")
         self.tree.column("#0",width=130);self.tree.column("layer",width=90);self.tree.column("state",width=75)
         self.tree.pack(fill="both",expand=True)
         self.tree.bind("<<TreeviewSelect>>",self.choose)
-        ttk.Label(self.panel,text="Properties / JSON").pack(anchor="w")
-        self.properties=tk.Text(self.panel,height=10,width=30,wrap="word",state="disabled");self.properties.pack(fill="both",expand=True)
-        self.log=tk.Text(root,height=5,state="disabled",bg="#edf0f4");self.log.pack(fill="x")
-        row=ttk.Frame(root);row.pack(fill="x",padx=6,pady=4)
-        ttk.Label(row,text="Command:").pack(side="left")
-        self.entry=ttk.Entry(row);self.entry.pack(side="left",fill="x",expand=True);self.entry.bind("<Return>",self.enter)
-        self.entry.bind("<Escape>",lambda e:self.entry.delete(0,"end"))
-        ttk.Button(row,text="Execute",command=self.enter).pack(side="left")
-        self.status=tk.StringVar(value="mm | Local | Wheel zoom · Right drag pan · Middle drag orbit")
-        ttk.Label(root,textvariable=self.status).pack(anchor="w",padx=6)
+        ttk.Label(self.panel,text="属性及计算结果").pack(anchor="w")
+        self.properties=tk.Text(self.panel,height=14,width=36,wrap="word",state="disabled");self.properties.pack(fill="both",expand=True)
+        ttk.Button(self.panel,text="编辑选中节点参数",command=self.edit_parameter).pack(fill="x",pady=3)
+        ttk.Button(self.panel,text="显示 / 隐藏图层",command=lambda:self.toggle_layer("visible")).pack(fill="x",pady=3)
+        ttk.Button(self.panel,text="锁定 / 解锁图层",command=lambda:self.toggle_layer("locked")).pack(fill="x",pady=3)
+        self.status=tk.StringVar(value="mm | 本地工程 | Research only")
+        status=ttk.Frame(root);status.pack(fill="x",side="bottom",padx=6,pady=3)
+        ttk.Label(status,textvariable=self.status).pack(side="left")
+        ttk.Checkbutton(status,text="网格",variable=self.show_grid,command=self.redraw).pack(side="right")
+        for label,plane in (("XY","XY"),("XZ","XZ"),("YZ","YZ")):
+            ttk.Button(status,text=label,width=4,command=lambda p=plane:self.command({"op":"set_cplane","cplane":{"plane":p,"origin_mm":[0,0,0]}})).pack(side="right")
         root.protocol("WM_DELETE_WINDOW",self.close)
         self.calculate()
+    def install_menus(self):
+        menu=tk.Menu(self.root)
+        self.menu_items={}
+        specs=(
+            ("文件",(("打开...",self.open),("另存为...",self.save),("打开三层试样",self.load_laminate),("退出",self.close))),
+            ("编辑",(("撤销",lambda:self.command({"op":"undo"})),("重做",lambda:self.command({"op":"redo"})),("参数编辑",self.edit_parameter))),
+            ("视图",(("适配全部",self.fit),("透视图最大化/恢复",lambda:self.maximize("Perspective")),("顶视图最大化/恢复",lambda:self.maximize("Top")),("前视图最大化/恢复",lambda:self.maximize("Front")),("右视图最大化/恢复",lambda:self.maximize("Right")))),
+            ("曲线",(("直线",lambda:self.prompt_command("Line")),("折线",lambda:self.prompt_command("Polyline")))),
+            ("曲面",(("NURBS曲面（待实现）",None),)),
+            ("实体",(("移动折线",lambda:self.prompt_command("Move")),("旋转折线",lambda:self.prompt_command("Rotate")),("缩放折线",lambda:self.prompt_command("Scale")),("实体布尔（待实现）",None))),
+            ("网格",(("计算三层Tet4试样",self.load_laminate),("重新计算",self.calculate))),
+            ("隐式场",(("节点编辑",self.open_nodes),)),
+            ("装配",(("装配编辑（待接入）",None),)),
+            ("材料",(("配方实验室",self.open_recipes),("材料商品库（待实现）",None))),
+            ("仿真",(("计算当前工程",self.calculate),("三层内部基准",self.load_laminate),("SOFA / FEBio（桌面接入待实现）",None))),
+            ("制造",(("模具节点（节点编辑器）",self.open_nodes),("制造放行（未验证）",None))),
+            ("工具",(("隐藏/显示图层",lambda:self.toggle_layer("visible")),("锁定/解锁图层",lambda:self.toggle_layer("locked")),("新建图层",self.add_layer),("对象分配图层",self.assign_layer))),
+            ("节点编辑",(("打开节点编辑器",self.open_nodes),)),
+            ("窗口",(("四视图恢复",self.restore_views),("节点编辑器",self.open_nodes),("材料实验室",self.open_recipes))),
+            ("帮助",(("命令帮助",self.command_help),("关于",lambda:messagebox.showinfo("BioSoft-Core","开发版 | Research only\\n未通过V1.0发布验收",parent=self.root)),)),
+        )
+        for title,items in specs:
+            sub=tk.Menu(menu,tearoff=False)
+            for label,fn in items:
+                sub.add_command(label=label,command=fn,state="normal" if fn else "disabled")
+            menu.add_cascade(label=title,menu=sub);self.menu_items[title]=sub
+        self.root.configure(menu=menu)
+    def load_laminate(self):
+        if not self.confirm():return
+        try:
+            graph=json.loads((CORE/"examples/laminate_patch_demo.json").read_text())
+            candidate=Scene(graph=graph);candidate.calculate(OPS)
+            candidate.apply({"op":"layer_add","name":"Geometry"})
+            candidate.apply({"op":"layer_add","name":"FE"})
+            candidate.apply({"op":"assign_layer","id":"laminate","layer":"Geometry"})
+            candidate.apply({"op":"assign_layer","id":"mesh","layer":"FE"})
+            self.scene=candidate;self.saved=candidate.snapshot();self.refresh();self.fit()
+        except Exception as e:self.message("ERROR: "+str(e))
+    def restore_views(self):
+        if self.maximized:self.maximize(self.maximized)
+    def prompt_command(self,verb):
+        self.entry.delete(0,"end");self.entry.insert(0,verb+" ");self.entry.focus_set()
+        self.command_help()
+    def command_help(self):
+        self.message("Line id 0,0,0 20,0,0 | Polyline id p1 p2 ... | Move id dx,dy,dz | Rotate id deg center | Scale id factor center | CPlane XY|XZ|YZ | Calculate | Undo | Redo")
+    def recall(self,step):
+        self.history_index=max(0,min(len(self.history),self.history_index+step))
+        self.entry.delete(0,"end")
+        if self.history_index<len(self.history):self.entry.insert(0,self.history[self.history_index])
+        return "break"
+    def chosen_layer(self):
+        k=self.scene.selection
+        if k:return self.scene.snapshot()["objects"][k]["layer"]
+        return simpledialog.askstring("图层","输入图层名称（可恢复隐藏图层）",parent=self.root)
+    def toggle_layer(self,prop):
+        layer=self.chosen_layer()
+        if not layer:return
+        try:self.command({"op":"layer_state","name":layer,"property":prop,"value":not self.scene.snapshot()["layers"][layer][prop]})
+        except Exception as e:self.message("ERROR: "+str(e))
+    def add_layer(self):
+        name=simpledialog.askstring("新建图层","英文图层ID",parent=self.root)
+        if name:self.command({"op":"layer_add","name":name})
+    def assign_layer(self):
+        k=self.scene.selection
+        if k:
+            name=simpledialog.askstring("图层","目标图层ID",parent=self.root)
+            if name:self.command({"op":"assign_layer","id":k,"layer":name})
+    def edit_parameter(self):
+        k=self.scene.selection
+        if not k:return
+        n=next(n for n in self.scene.snapshot()["graph"]["nodes"] if n["id"]==k)
+        name=simpledialog.askstring("参数","参数名: "+", ".join(n.get("parameters",{})),parent=self.root)
+        if name not in n.get("parameters",{}):return
+        raw=simpledialog.askstring("参数值","输入JSON数值或对象",initialvalue=json.dumps(n["parameters"][name]),parent=self.root)
+        if raw is not None:
+            try:self.command({"op":"set_parameter","id":k,"name":name,"value":json.loads(raw)})
+            except Exception as e:self.message("ERROR: "+str(e))
     def message(self,s):
         self.log.configure(state="normal");self.log.insert("end",str(s)+"\n");self.log.see("end");self.log.configure(state="disabled")
     def command(self,c):
@@ -75,6 +172,8 @@ class Workbench:
         except Exception as e:self.message("ERROR: "+str(e))
     def enter(self,event=None):
         s=self.entry.get().strip()
+        if not s:return
+        self.history.append(s);self.history_index=len(self.history)
         try:
             if s.lower()=="calculate":self.calculate()
             elif s.lower() in ("undo","redo"):self.command({"op":s.lower()})
@@ -103,7 +202,14 @@ class Workbench:
     def show_properties(self):
         d=self.scene.snapshot();n=next((n for n in d["graph"]["nodes"] if n["id"]==self.scene.selection),None)
         self.properties.configure(state="normal");self.properties.delete("1.0","end")
-        if n:self.properties.insert("end",json.dumps(n,indent=2,ensure_ascii=False))
+        if n:
+            info=dict(n);value=self.scene.results().get(n["id"])
+            if n["id"] in self.scene.stale:info["result_status"]="STALE"
+            elif isinstance(value,dict):
+                info["result_summary"]={k:v for k,v in value.items() if k in ("schema","qualification","total_batch_g","region_grades","region_volumes_mm3","volume_mm3","interface_areas_mm2","constitutive_status","evidence_status","top_mean_uz_mm","analytical_uz_mm","max_displacement_error_mm","max_stress_error_pa","applied_force_n","support_reaction_z_n","material_basis")}
+                if "nodes_mm" in value:info["result_summary"]["node_count"]=len(value["nodes_mm"])
+                if "elements" in value:info["result_summary"]["element_count"]=len(value["elements"])
+            self.properties.insert("end",json.dumps(info,indent=2,ensure_ascii=False))
         self.properties.configure(state="disabled")
     def choose(self,event=None):
         sel=self.tree.selection()
@@ -183,7 +289,7 @@ class Workbench:
             self.projectors[name]=screen
             plane=self.scene.snapshot().get("cplane",WORLD)
             # Orthographic projection of the actual construction plane, not a screen-space grid.
-            if name!="Perspective":
+            if name!="Perspective" and self.show_grid.get():
                 step=10**math.floor(math.log10(max(extent/8,1e-6)))
                 span=step*10
                 try:
@@ -194,7 +300,7 @@ class Workbench:
                 except ValueError:pass
             for k,rec in objects:
                 xy=[(w/2+cam["pan"][0]+x*scale,h/2+cam["pan"][1]-y*scale) for x,y in project(rec["points_mm"],name,center,extent,cam["azimuth"],cam["elevation"])]
-                color="#db8b21" if k==self.scene.selection else "#39596e"
+                color="#db8b21" if k==self.scene.selection else rec.get("color","#39596e")
                 for a,b in rec["edges"]:c.create_line(*xy[a],*xy[b],fill=color,width=2 if k==self.scene.selection else 1,tags=("obj:"+k,))
             if self.snap:
                 x,y=screen(self.snap["point_mm"]);c.create_oval(x-4,y-4,x+4,y+4,outline="#bd5722",width=2)
