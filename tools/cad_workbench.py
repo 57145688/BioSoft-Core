@@ -8,6 +8,7 @@ sys.path.insert(0,str(CORE))
 from biosoft_scene import Scene
 from biosoft_view_projection import project,new_camera,navigate
 from biosoft_construction import WORLD,to_world,command_from_text,nearest_snap
+from biosoft_laminate_field_view import exterior_field,field_color,face_depth
 from node_editor import NodeEditor
 from recipe_lab import RecipeLab
 
@@ -23,6 +24,7 @@ class Workbench:
         self.cameras={n:new_camera() for n in VIEWS};self.drag=None;self.geometry=[];self.snap=None;self.projectors={}
         self.history=[];self.history_index=0
         self.show_grid=tk.BooleanVar(value=True)
+        self.field_mode=tk.StringVar(value="wire")
         self.install_menus()
         bar=ttk.Frame(root,padding=3);bar.pack(fill="x",padx=6,pady=5)
         for title,fn in (("打开",self.open),("另存",self.save),("计算",self.calculate),("撤销",lambda:self.command({"op":"undo"})),("重做",lambda:self.command({"op":"redo"})),("适配视图",self.fit),("节点编辑",self.open_nodes),("材料配方",self.open_recipes),("三层试样",self.load_laminate)):
@@ -30,6 +32,9 @@ class Workbench:
         self.snap_mode=tk.StringVar(value="endpoint")
         ttk.Label(bar,text="捕捉 Shift+点击:").pack(side="left",padx=(8,2))
         ttk.Combobox(bar,textvariable=self.snap_mode,values=("endpoint","midpoint"),state="readonly",width=10).pack(side="left")
+        ttk.Label(bar,text="结果:").pack(side="left",padx=(6,2))
+        field_box=ttk.Combobox(bar,textvariable=self.field_mode,values=("wire","uz","szz"),state="readonly",width=6);field_box.pack(side="left")
+        field_box.bind("<<ComboboxSelected>>",lambda e:self.redraw())
         self.log=tk.Text(root,height=3,state="disabled",bg="#edf0f4");self.log.pack(fill="x",padx=6)
         row=ttk.Frame(root);row.pack(fill="x",padx=6,pady=4)
         ttk.Label(row,text="命令:").pack(side="left")
@@ -76,7 +81,17 @@ class Workbench:
         self.tree.pack(fill="both",expand=True)
         self.tree.bind("<<TreeviewSelect>>",self.choose)
         ttk.Label(self.panel,text="属性及计算结果").pack(anchor="w")
-        self.properties=tk.Text(self.panel,height=14,width=36,wrap="word",state="disabled");self.properties.pack(fill="both",expand=True)
+        tabs=ttk.Notebook(self.panel);tabs.pack(fill="both",expand=True)
+        table=ttk.Frame(tabs);raw=ttk.Frame(tabs)
+        tabs.add(table,text="参数 / 结果");tabs.add(raw,text="原始数据")
+        self.property_table=ttk.Treeview(table,columns=("value","unit"),show="tree headings",height=12)
+        for key,label,width in (("#0","名称",144),("value","数值",94),("unit","单位",48)):
+            self.property_table.heading(key,text=label);self.property_table.column(key,width=width,stretch=key=="#0")
+        self.property_table.pack(side="left",fill="both",expand=True)
+        scroll=ttk.Scrollbar(table,command=self.property_table.yview);scroll.pack(side="right",fill="y")
+        self.property_table.configure(yscrollcommand=scroll.set)
+        self.property_table.bind("<Double-1>",lambda e:self.edit_parameter())
+        self.properties=tk.Text(raw,height=14,width=36,wrap="word",state="disabled");self.properties.pack(fill="both",expand=True)
         ttk.Button(self.panel,text="编辑选中节点参数",command=self.edit_parameter).pack(fill="x",pady=3)
         ttk.Button(self.panel,text="显示 / 隐藏图层",command=lambda:self.toggle_layer("visible")).pack(fill="x",pady=3)
         ttk.Button(self.panel,text="锁定 / 解锁图层",command=lambda:self.toggle_layer("locked")).pack(fill="x",pady=3)
@@ -159,12 +174,36 @@ class Workbench:
         k=self.scene.selection
         if not k:return
         n=next(n for n in self.scene.snapshot()["graph"]["nodes"] if n["id"]==k)
-        name=simpledialog.askstring("参数","参数名: "+", ".join(n.get("parameters",{})),parent=self.root)
+        selected=self.property_table.selection()
+        name=selected[0][2:] if selected and selected[0].startswith("p:") else simpledialog.askstring("参数","参数名: "+", ".join(n.get("parameters",{})),parent=self.root)
         if name not in n.get("parameters",{}):return
         raw=simpledialog.askstring("参数值","输入JSON数值或对象",initialvalue=json.dumps(n["parameters"][name]),parent=self.root)
         if raw is not None:
-            try:self.command({"op":"set_parameter","id":k,"name":name,"value":json.loads(raw)})
+            try:self.apply_property(k,name,raw)
             except Exception as e:self.message("ERROR: "+str(e))
+    def apply_property(self,k,name,raw):
+        doc=self.scene.snapshot()
+        node=next(n for n in doc["graph"]["nodes"] if n["id"]==k)
+        old=node["parameters"][name];value=json.loads(raw)
+        if type(old) in (int,float) and (type(value) not in (int,float) or not math.isfinite(value)):
+            raise ValueError("finite numeric parameter required")
+        command={"op":"set_parameter","id":k,"name":name,"value":value}
+        # Validate the edited node and its dependencies before committing the transaction.
+        candidate=Scene(document=doc);candidate.apply(command,allowed_ops=OPS)
+        if node["op"] in ("laminate_regions","laminate_recipe","laminate_tet_mesh","laminate_constrained_patch"):
+            candidate.calculate(OPS)
+        self.command(command)
+    def current_field(self):
+        if self.field_mode.get()=="wire":return None
+        d=self.scene.snapshot()
+        nodes=[n for n in d["graph"]["nodes"] if n["op"]=="laminate_constrained_patch"
+               and n["id"] not in self.scene.stale and self.scene.visible(n["id"])
+               and self.scene.visible(n["inputs"]["mesh"])]
+        selected=[n for n in nodes if n["id"]==self.scene.selection]
+        if selected:nodes=selected
+        if len(nodes)!=1:return None
+        n=nodes[0];values=self.scene.results()
+        return n["id"],exterior_field(values[n["inputs"]["mesh"]],values[n["id"]],self.field_mode.get())
     def message(self,s):
         self.log.configure(state="normal");self.log.insert("end",str(s)+"\n");self.log.see("end");self.log.configure(state="disabled")
     def command(self,c):
@@ -202,6 +241,7 @@ class Workbench:
     def show_properties(self):
         d=self.scene.snapshot();n=next((n for n in d["graph"]["nodes"] if n["id"]==self.scene.selection),None)
         self.properties.configure(state="normal");self.properties.delete("1.0","end")
+        self.property_table.delete(*self.property_table.get_children())
         if n:
             info=dict(n);value=self.scene.results().get(n["id"])
             if n["id"] in self.scene.stale:info["result_status"]="STALE"
@@ -210,6 +250,15 @@ class Workbench:
                 if "nodes_mm" in value:info["result_summary"]["node_count"]=len(value["nodes_mm"])
                 if "elements" in value:info["result_summary"]["element_count"]=len(value["elements"])
             self.properties.insert("end",json.dumps(info,indent=2,ensure_ascii=False))
+            self.property_table.insert("","end",iid="object",text=n["id"],values=(n["op"],""))
+            self.property_table.insert("","end",iid="params",text="输入参数（双击编辑）",open=True)
+            self.property_table.insert("","end",iid="results",text="计算结果",open=True)
+            for parent,prefix,rows in (("params","p:",n.get("parameters",{})),("results","r:",info.get("result_summary",{}))):
+                for key,val in rows.items():
+                    unit=next((u for suffix,u in (("_mm3","mm³"),("_mm2","mm²"),("_mm","mm"),("_pa","Pa"),("_n","N"),("_g","g"),("_percent","%")) if key.endswith(suffix)),"")
+                    shown=format(val,".7g") if type(val) is float else json.dumps(val,ensure_ascii=False)
+                    self.property_table.insert(parent,"end",iid=prefix+key,text=key,values=(shown,unit))
+            if n["id"] in self.scene.stale:self.property_table.insert("results","end",text="待重新计算")
         self.properties.configure(state="disabled")
     def choose(self,event=None):
         sel=self.tree.selection()
@@ -220,6 +269,7 @@ class Workbench:
         tags=c.gettags("current");key=next((v[4:] for v in tags if v.startswith("obj:")),None)
         self.scene.select(key);self.refresh()
     def snap_at(self,name,event):
+        if self.field_mode.get()!="wire":return "break"
         fn=self.projectors.get(name)
         if fn is None:return "break"
         self.snap=nearest_snap(self.geometry,fn,(event.x,event.y),self.snap_mode.get())
@@ -273,7 +323,10 @@ class Workbench:
     def redraw(self):
         if not hasattr(self,"tree"):return
         objects=self.geometry
+        field=self.current_field()
+        if self.field_mode.get()!="wire":objects=[]
         allpts=[p for _,rec in objects for p in rec["points_mm"]]
+        if field:allpts=field[1]["points"]
         if allpts:
             lo=[min(p[i] for p in allpts) for i in range(3)];hi=[max(p[i] for p in allpts) for i in range(3)]
             center=[(a+b)/2 for a,b in zip(lo,hi)];extent=math.dist(lo,hi)
@@ -302,11 +355,22 @@ class Workbench:
                 xy=[(w/2+cam["pan"][0]+x*scale,h/2+cam["pan"][1]-y*scale) for x,y in project(rec["points_mm"],name,center,extent,cam["azimuth"],cam["elevation"])]
                 color="#db8b21" if k==self.scene.selection else rec.get("color","#39596e")
                 for a,b in rec["edges"]:c.create_line(*xy[a],*xy[b],fill=color,width=2 if k==self.scene.selection else 1,tags=("obj:"+k,))
-            if self.snap:
+            if field:
+                key,data=field;pts=data["points"]
+                faces=sorted(data["faces"],key=lambda f:face_depth([pts[i] for i in f["nodes"]],name,cam["azimuth"],cam["elevation"]))
+                for face in faces:
+                    xy=[coord for i in face["nodes"] for coord in screen(pts[i])]
+                    c.create_polygon(*xy,fill=face["color"],outline="#526578",width=1,tags=("obj:"+key,"fe-field"))
+                c.create_text(8,25,anchor="nw",text=data["field"]+" ["+data["units"]+"] | synthetic / undeformed",fill="#344555")
+                for i in range(40):
+                    lo,hi=data["minimum"],data["maximum"];v=lo+(hi-lo)*i/39
+                    c.create_rectangle(8+i*3,h-42,11+i*3,h-30,fill=field_color(v,lo,hi),outline="")
+                c.create_text(8,h-28,anchor="nw",text=f"{data['minimum']:.5g} — {data['maximum']:.5g} {data['units']}",fill="#344555")
+            if self.snap and self.field_mode.get()=="wire":
                 x,y=screen(self.snap["point_mm"]);c.create_oval(x-4,y-4,x+4,y+4,outline="#bd5722",width=2)
             c.create_text(8,8,anchor="nw",text="CPlane "+plane["plane"],fill="#344555")
-            if not objects:c.create_text(w/2,h/2,text="No current visible mesh; Calculate",fill="#44515d")
-            else:
+            if not objects and not field:c.create_text(w/2,h/2,text="No current visible result; Calculate / select result",fill="#44515d")
+            elif objects:
                 labels=sorted(set(r["representation"] for _,r in objects))
                 text=" / ".join(labels)
                 if any(r["sampled"] for _,r in objects):text+=" | sampled edges"
