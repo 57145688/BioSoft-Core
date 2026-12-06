@@ -1,9 +1,19 @@
 """Soft-robot SOFA scene contract tests; requires build123d and gmsh."""
 import importlib.util,json,tempfile,unittest
 from pathlib import Path
-from biosoft_softrobot import build_softrobot,hollow_box,_sorted_connectivity
+from biosoft_softrobot import build_softrobot,hollow_box,_sorted_connectivity,cavity_topology
 
 HAS=all(importlib.util.find_spec(x) is not None for x in ("build123d","gmsh"))
+
+class CavityTopologyTests(unittest.TestCase):
+    def test_winding_and_rejections(self):
+        nodes=[[0,0,0],[1,0,0],[0,1,0],[0,0,1]]
+        tris=[[0,2,1],[0,1,3],[1,2,3],[2,0,3]]
+        self.assertAlmostEqual(cavity_topology(nodes,tris)["signed_volume_mm3"],1/6)
+        self.assertAlmostEqual(cavity_topology(nodes,[t[::-1] for t in tris])["signed_volume_mm3"],-1/6)
+        for bad in (tris[:-1],tris+[tris[0]], [tris[0][::-1]]+tris[1:], [[0,0,1]]+tris[1:]):
+            with self.assertRaises(ValueError):
+                cavity_topology(nodes,bad)
 
 @unittest.skipUnless(HAS,"build123d/gmsh not installed")
 class SoftRobotTests(unittest.TestCase):
@@ -23,6 +33,9 @@ class SoftRobotTests(unittest.TestCase):
             self.assertTrue(all(0<=n<nodes for tri in scene["cavity"]["triangles"] for n in tri))
             self.assertTrue(all(0<=n<nodes for n in scene["fixation"]["nodes"]))
             self.assertEqual(scene["cavity"]["pressure_kpa"],20)
+            self.assertTrue(scene["cavity"]["closed"])
+            self.assertAlmostEqual(abs(scene["cavity"]["signed_volume_mm3"]),1200,places=5)
+            self.assertEqual(report["cavity_topology"]["orientation"],scene["cavity"]["orientation"])
             runner=(out/"run_sofa.py").read_text(encoding="utf-8")
             for name in ("SurfacePressureConstraint","TetrahedronFEMForceField","PartialFixedProjectiveConstraint"):
                 self.assertIn(name,runner)
