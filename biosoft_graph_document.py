@@ -21,6 +21,9 @@ SLOTS.update({"silicone_recipe":{},"composite_recipe":{},"recipe_fit":{"recipe":
 DEFAULTS.update({"silicone_recipe":{"grade_id":"ds10","mass_g":100,"softener_parts":0},"composite_recipe":{"inner_grade":"ds10","outer_grade":"ef30","inner_volume_mm3":60000,"outer_volume_mm3":40000,"allowance_percent":5},"recipe_fit":{"samples":[],"identifier":"coupon","revision":"1","test_source":"","measured_density_kg_m3":1070,"tested_recipe":{}}})
 SLOTS.update({"laminate_regions":{},"laminate_recipe":{"partition":"laminate_regions"}})
 DEFAULTS.update({"laminate_regions":{"length_mm":60,"width_mm":20,"core_thickness_mm":4,"face_thickness_mm":2},"laminate_recipe":{"inner_grade":"ds10","outer_grade":"ef30","allowance_percent":5}})
+
+SLOTS.update({"laminate_tet_mesh":{"partition":"laminate_regions"},"laminate_grade_assignment":{"mesh":"laminate_tet_mesh","recipe":"laminate_recipe"},"laminate_material_binding":{"mesh":"laminate_tet_mesh","recipe":"laminate_recipe"},"laminate_constrained_patch":{"mesh":"laminate_tet_mesh"}})
+DEFAULTS.update({"laminate_tet_mesh":{"divisions":[2,2,1]},"laminate_grade_assignment":{},"laminate_material_binding":{"coupons":{}},"laminate_constrained_patch":{"core_young_pa":2000000,"face_young_pa":1000000,"poisson":0.25,"traction_pa":10000}})
 def validate_graph(doc,complete=True):
     nodes=doc["nodes"]
     if not isinstance(nodes,list) or not 1<=len(nodes)<=100:raise ValueError("1–100 nodes required")
