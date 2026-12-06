@@ -231,14 +231,16 @@ class Workbench:
             )),
             ("材料",(
                 ("材料试样与拟合 ✅",self.open_material),
+                ("材料目录 / 采购搜索 ✅",self.open_recipes),
+                ("商品参数核对 ✅",self.procurement_check),
                 ("多硬度硅胶配方 ✅",self.open_recipes),
                 ("分层材料配方 ✅",self.open_recipes),
-                ("材料商品库（待实现）",self._stub("biosoft_material_library 已验证；商品库 UI 待接入")),
             )),
             ("仿真",(
                 ("计算当前工程 ✅",self.calculate),
                 ("三层内部基准 ✅",self.load_laminate),
                 ("STEP 小位移有限元 ✅",self.step_fea),
+                ("SfePy 非线性基准 ✅",self.sfepy_benchmark),
                 ("FEBio / SOFA 状态",lambda:messagebox.showinfo("外部求解器","FEBio 4.13 与 SOFA 26.06 已在本机验证。\nLaminate 位移+应力基准 PASS；反力与界面模型仍 HOLD。\n详见 docs/P52_V08_EXTERNAL_EVIDENCE_20261206.md",parent=self.root)),
                 ("打开结果目录 ✅",self.open_results),
             )),
@@ -261,7 +263,6 @@ class Workbench:
                 ("单位 (mm / Pa / MPa) ✅",self._stub("biosoft_field_view.dimensions()",False)),
                 ("命令行 CommandLine ✅",self.enter),
                 ("结果浏览器 ✅",self.open_results),
-                ("AI 提案审查（待接入）",self._stub("biosoft_agent_jobs 已实现；Tk 审查 UI 待接入")),
                 ("脚本 PythonScript (🔨 自研)",self._stub("exec(open(script).read()) in scene context")),
             )),
             # ------- Render / 渲染 (可选，软体机器人不需要专业渲染) -------
@@ -283,10 +284,19 @@ class Workbench:
                 ("---",None),
                 ("层叠 Cascade / 平铺 Tile (🔨 Tk)",self._stub("Tk wm_geometry() 排列子窗口")),
             )),
+            # ------- AI / MCP -------
+            ("AI / MCP",(
+                ("MCP 服务说明 ✅",self.mcp_help),
+                ("MCP 计算冒烟 ✅",lambda:self._run_cli([sys.executable,"-u",str(CORE/"tools/mcp_smoke.py")],"MCP 计算冒烟")),
+                ("Agent MCP 审批冒烟 ✅",lambda:self._run_cli([sys.executable,"-u",str(CORE/"tools/agent_mcp_smoke.py")],"Agent MCP 冒烟")),
+                ("CAE MCP 冒烟 ✅",lambda:self._run_cli([sys.executable,"-u",str(CORE/"tools/fea_mcp_smoke.py")],"CAE MCP 冒烟")),
+                ("AI 提案审查 ✅",self.ai_review),
+                ("打开 AI 工作区 ✅",self.open_agent_workspace),
+            )),
             # ------- Help / 帮助 -------
             ("帮助",(
                 ("命令帮助 Help ✅",self.command_help),
-                ("开源依赖列表 (🔨 pip)",self._stub("pip list → python-occ gmsh meshio PyVista SOFA FEBio")),
+                ("开源组件与流程 ✅",self.upstream_inventory),
                 ("GitHub 仓库",self._open_url("https://github.com/57145688/BioSoft-Core")),
                 ("关于 BioSoft-Core",lambda:messagebox.showinfo("BioSoft-Core","软体机器人模具 CAD + 多材料 FEA\\n开源替代 Rhino + ANSYS\\nResearch only — V1.0 冻结前不可用作生产",parent=self.root)),
             )),
@@ -508,10 +518,135 @@ class Workbench:
             messagebox.showinfo("气腔压力响应",f"绝对压力 {r['pressure_abs_pa']:.6g} Pa\n表压 {r['pressure_gauge_pa']:.6g} Pa\n{r['scope']}",parent=self.root)
         except Exception as e:
             self.message("PNEUMATIC ERROR: "+str(e));messagebox.showerror("气腔计算失败",str(e),parent=self.root)
-    def _run_cli(self,args,title):
+    def procurement_check(self):
+        from biosoft_recipe import catalog
+        grades=catalog()
+        grade=simpledialog.askstring("商品参数核对","材料牌号 ("+"/".join(grades)+")",initialvalue="ds10",parent=self.root)
+        if grade is None:return
+        grade=grade.strip()
+        if grade not in grades:
+            messagebox.showerror("商品参数核对","未知材料牌号",parent=self.root);return
+        url=simpledialog.askstring("商品参数核对","商品链接 (https://...)",parent=self.root)
+        if url is None:return
+        ref=grades[grade]
+        fields={}
+        for key,title,default in (("shore_scale","硬度标尺 A/00/000",ref["shore_scale"]),
+                                  ("shore","硬度值",str(ref["shore"])),
+                                  ("density","密度 g/cm³（可留空）",str(ref["density_g_cm3"])),
+                                  ("price","价格 CNY（可留空）",""),
+                                  ("pack","包装质量 g（可留空）","")):
+            value=simpledialog.askstring("商品参数核对",title,initialvalue=default,parent=self.root)
+            if value is None:return
+            fields[key]=value.strip()
+        try:
+            listing={"url":url.strip(),"shore_scale":fields["shore_scale"],"shore":self._cad_floats(fields["shore"],1)[0]}
+            for key,name in (("density","density_g_cm3"),("price","price_cny"),("pack","pack_mass_g")):
+                if fields[key]:listing[name]=self._cad_floats(fields[key],1)[0]
+            from biosoft_procurement import verify_product
+            self.show_procurement(verify_product(grade,listing))
+        except Exception as e:
+            self.message("PROCUREMENT ERROR: "+str(e));messagebox.showerror("商品参数核对失败",str(e),parent=self.root)
+    def show_procurement(self,result):
+        win=tk.Toplevel(self.root);win.title("商品参数核对 | "+result["grade_name"]);win.geometry("780x580")
+        text=tk.Text(win,wrap="word",font=("Consolas",10));text.pack(fill="both",expand=True,padx=10,pady=8)
+        text.insert("end",json.dumps(result,ensure_ascii=False,indent=2,allow_nan=False));text.configure(state="disabled")
+        bar=tk.Frame(win);bar.pack(fill="x",padx=10,pady=(0,10))
+        def save():
+            path=filedialog.asksaveasfilename(parent=win,defaultextension=".json",filetypes=[("JSON","*.json")])
+            if path:
+                try:Path(path).write_text(json.dumps(result,ensure_ascii=False,indent=2,allow_nan=False),encoding="utf-8")
+                except Exception as e:messagebox.showerror("保存失败",str(e),parent=win)
+        ttk.Button(bar,text="打开商品链接",command=lambda:webbrowser.open(result["listing"]["url"])).pack(side="left",padx=3)
+        ttk.Button(bar,text="打开厂家资料",command=lambda:webbrowser.open(result["catalog_source"])).pack(side="left",padx=3)
+        ttk.Button(bar,text="保存 JSON",command=save).pack(side="left",padx=3)
+        ttk.Button(bar,text="关闭",command=win.destroy).pack(side="right",padx=3)
+    def mcp_help(self):
+        messagebox.showinfo("本地 MCP",'本地 stdio MCP（需在客户端单独配置）：\n'
+            '1) 计算 MCP: python tools/biosoft_mcp.py\n'
+            '2) 设计 Agent: python tools/biosoft_agent_mcp.py --workspace agent_jobs\n'
+            '3) CAE Agent: python tools/biosoft_fea_mcp.py --workspace agent_jobs\n\n'
+            'MCP 只提交提案；批准必须在本机 UI 人工完成，不能由 MCP 自我批准。',parent=self.root)
+    def open_agent_workspace(self):
+        p=CORE/"agent_jobs";p.mkdir(exist_ok=True)
+        if os.name=="nt":os.startfile(str(p))
+        else:webbrowser.open(p.as_uri())
+    def ai_review(self):
+        from biosoft_agent_jobs import JobStore,digest
+        root=CORE/"agent_jobs";root.mkdir(exist_ok=True);store=JobStore(root);rows=[]
+        for p in sorted(root.iterdir()):
+            if not p.is_dir():continue
+            try:doc=store.inspect(p.name)
+            except Exception:continue
+            state="GENERATED" if (p/"completed.json").is_file() else "APPROVED" if (p/"approval.json").is_file() else "PROPOSED"
+            rows.append((p.name,state,digest(doc),doc))
+        if not rows:
+            messagebox.showinfo("AI 提案审查",f"当前没有待审查提案。\n工作区: {root}",parent=self.root);return
+        win=tk.Toplevel(self.root);win.title("AI 提案审查 | 本机批准");win.geometry("980x680")
+        left=tk.Frame(win);right=tk.Frame(win);left.pack(side="left",fill="y",padx=8,pady=8);right.pack(side="right",fill="both",expand=True,padx=8,pady=8)
+        lb=tk.Listbox(left,width=48,font=("Consolas",10));lb.pack(fill="both",expand=True)
+        for kid,state,sha,doc in rows:lb.insert("end",f"{kid[:12]}  {state}")
+        view=tk.Text(right,wrap="word",font=("Consolas",10));view.pack(fill="both",expand=True)
+        def current():
+            sel=lb.curselection();return rows[sel[0]] if sel else None
+        def preview(event=None):
+            item=current()
+            if item:
+                view.configure(state="normal");view.delete("1.0","end")
+                view.insert("end",json.dumps(item[3],ensure_ascii=False,indent=2));view.configure(state="disabled")
+        lb.bind("<<ListboxSelect>>",preview)
+        bar=tk.Frame(win);bar.pack(fill="x",padx=8,pady=(0,8))
+        def approve():
+            item=current()
+            if not item:return
+            kid,state,sha,doc=item
+            if state!="PROPOSED":messagebox.showinfo("批准",f"状态为 {state}，无需批准",parent=win);return
+            if not messagebox.askyesno("批准提案",f"批准 {kid}\nSHA256 {sha[:16]}...\n仅允许执行一次研究计算。",parent=win):return
+            try:
+                store.approve_local(kid,sha);messagebox.showinfo("批准","已记录本机批准",parent=win);win.destroy();self.ai_review()
+            except Exception as e:messagebox.showerror("批准失败",str(e),parent=win)
+        def run():
+            item=current()
+            if not item:return
+            kid,state,sha,doc=item
+            if state!="APPROVED":messagebox.showinfo("执行",f"状态为 {state}；需先批准",parent=win);return
+            def work():
+                try:r=store.run(kid);msg=f"执行完成：{kid[:12]} | {r['state']}"
+                except Exception as e:msg="执行失败："+str(e)
+                self.root.after(0,lambda:messagebox.showinfo("AI 提案",msg,parent=self.root))
+            self.message("AI 提案执行中...");threading.Thread(target=work,daemon=True).start()
+        ttk.Button(bar,text="批准所选",command=approve).pack(side="left",padx=3)
+        ttk.Button(bar,text="运行所选",command=run).pack(side="left",padx=3)
+        ttk.Button(bar,text="打开工作区",command=self.open_agent_workspace).pack(side="left",padx=3)
+        ttk.Button(bar,text="刷新",command=lambda:(win.destroy(),self.ai_review())).pack(side="left",padx=3)
+        ttk.Button(bar,text="关闭",command=win.destroy).pack(side="right",padx=3)
+        lb.selection_set(0);preview()
+    def upstream_inventory(self):
+        from importlib.metadata import version,PackageNotFoundError
+        lock=json.loads((CORE/"research/upstreams.lock.json").read_text(encoding="utf-8"))
+        packages={"geomdl":"geomdl","meshio":"meshio","sfepy":"sfepy"}
+        lines=["Pinned upstream research snapshots (not vendored distributions)",""]
+        for r in lock["repositories"]:
+            pkg=packages.get(r["name"])
+            try:installed=version(pkg) if pkg else "not-installed"
+            except PackageNotFoundError:installed="not-installed"
+            lines.append(f'{r["name"]:<12} {r["commit"][:10]}  {installed:<16} {r["scope"]}')
+            lines.append(f'  https://github.com/{r["repository"]}')
+        win=tk.Toplevel(self.root);win.title("开源组件与流程");win.geometry("860x560")
+        text=tk.Text(win,wrap="word",font=("Consolas",10));text.pack(fill="both",expand=True,padx=10,pady=8)
+        text.insert("end","\n".join(lines));text.configure(state="disabled")
+        bar=tk.Frame(win);bar.pack(fill="x",padx=10,pady=(0,10))
+        ttk.Button(bar,text="打开锁文件",command=lambda:os.startfile(str(CORE/"research/upstreams.lock.json")) if os.name=="nt" else webbrowser.open((CORE/"research/upstreams.lock.json").as_uri())).pack(side="left",padx=3)
+        ttk.Button(bar,text="关闭",command=win.destroy).pack(side="right",padx=3)
+    def sfepy_benchmark(self):
+        python=CORE/".venv-sfepy"/("Scripts/python.exe" if os.name=="nt" else "bin/python")
+        if not python.is_file():
+            messagebox.showinfo("SfePy","请先在独立 .venv-sfepy 环境安装并验收 SfePy 2026.3。\n主环境不混装。",parent=self.root);return
+        out=self.cad_next_dir()/"sfepy";out.mkdir(parents=True,exist_ok=True)
+        self._run_cli([str(python),"-u",str(CORE/"tools/sfepy_benchmark.py")],"SfePy 非线性基准",cwd=out)
+    def _run_cli(self,args,title,cwd=None):
         def work():
             try:
-                p=subprocess.run(args,cwd=str(CORE),capture_output=True,text=True,timeout=600)
+                p=subprocess.run(args,cwd=str(cwd or CORE),capture_output=True,text=True,timeout=600)
                 text=((p.stdout or "")+(p.stderr or "")).strip()
                 msg=f"{title}: exit {p.returncode} | {text[-500:]}"
             except Exception as e:msg=f"{title} ERROR: {e}"

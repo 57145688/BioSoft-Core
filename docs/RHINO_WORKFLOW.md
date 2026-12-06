@@ -20,3 +20,14 @@ The legacy Tk workbench now wires Rhino-style File / Solid / Transform / Analyze
 
 The attached Grasshopper definition (Brep → Offset → Boundary → Extrude with Preview/Bake) is **not implemented as a general BRep node graph**. What exists: a typed engineering DAG (outline, skeleton, body, mold, material fit, implicit/SDF, pneumatic, tendon, assembly, tet FEA, recipes) and a separate BRep toolkit (primitives, booleans, STEP import/export, tessellated preview). Missing: BRep-typed ports, arbitrary offset/boundary/extrude nodes, live preview and bake. A next increment could add file-handle BRep nodes (`brep_source` → `brep_offset` → `brep_boundary` → `brep_extrude` → `preview`/`bake`) with STEP/STL paths in the JSON contract, keeping the typed DAG authoritative.
 
+## Feature inventory wired into menus (2026-12-06)
+| Area | Existing implementation | Menu entry | Honest scope |
+|---|---|---|---|
+| Procurement catalog | `biosoft_recipe.catalog()`: 6 Smooth-On grades with shore, density, pot life, cure, tensile, modulus, elongation, tear, manufacturer URL, Taobao search | 材料 → 材料目录 / 采购搜索 | `procurement_verified=False`; links are search/source links, not validated listings |
+| Product spec cross-check | `biosoft_procurement.verify_product()` compares user-entered listing metadata with the catalog (shore scale/value exact, density within 5%) | 材料 → 商品参数核对 | Listing metadata only; no scraping, supplier audit, order or release |
+| Simulation | Internal laminate FEA, FEBio 4.13 displacement+stress benchmark, SOFA evidence, STEP small-displacement FEA, SfePy nonlinear benchmark, demold screen | 仿真 → calculate / laminate / STEP FEA / SfePy / status / results | FEBio stress gate PASS; reactions and interface models still HOLD; SfePy needs the separate `.venv-sfepy` |
+| MCP | `tools/biosoft_mcp.py` (computation), `tools/biosoft_agent_mcp.py` (design proposals), `tools/biosoft_fea_mcp.py` (CAE), smoke scripts | AI / MCP → help / three smokes / proposal review / workspace | MCP only proposes; local human approval with SHA-256 is required and cannot be self-approved |
+| Upstream projects | `research/upstreams.lock.json`: geomdl, meshio, freecad-mcp, cadpilot, rhinomcp, rhino-gh-mcp, sfepy, sofa, softrobots, febio | 帮助 → 开源组件与流程 | Pinned research snapshots; geomdl/meshio/sfepy have runnable commands, the rest are reference-only |
+
+Not included: live marketplace scraping, supplier qualification, automatic purchase, arbitrary BRep node graph, and manufacturing release. These remain explicit non-claims.
+
