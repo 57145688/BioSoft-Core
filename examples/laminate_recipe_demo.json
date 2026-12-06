@@ -1,0 +1,26 @@
+{
+  "nodes": [
+    {
+      "id": "laminate",
+      "op": "laminate_regions",
+      "parameters": {
+        "length_mm": 60,
+        "width_mm": 20,
+        "core_thickness_mm": 4,
+        "face_thickness_mm": 2
+      }
+    },
+    {
+      "id": "recipe",
+      "op": "laminate_recipe",
+      "inputs": {
+        "partition": "laminate"
+      },
+      "parameters": {
+        "inner_grade": "ds10",
+        "outer_grade": "ef30",
+        "allowance_percent": 5
+      }
+    }
+  ]
+}
