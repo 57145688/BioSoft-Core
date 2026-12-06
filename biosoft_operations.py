@@ -136,3 +136,14 @@ def laminate_recipe(p,i):
     if set(i)!={"partition"}:raise ValueError("operation input slots mismatch")
     return solve(i["partition"],**p)
 OPERATIONS.update({"laminate_regions":(laminate_regions,"1"),"laminate_recipe":(laminate_recipe,"1")})
+
+
+def laminate_tet_mesh(p,i):
+    from biosoft_laminate_mesh import laminate_mesh
+    if set(i)!={"partition"}:raise ValueError("operation input slots mismatch")
+    return laminate_mesh(i["partition"],**p)
+def laminate_grade_assignment(p,i):
+    from biosoft_laminate_mesh import assign_recipe_grades
+    if p or set(i)!={"mesh","recipe"}:raise ValueError("operation input slots mismatch")
+    return assign_recipe_grades(i["mesh"],i["recipe"])
+OPERATIONS.update({"laminate_tet_mesh":(laminate_tet_mesh,"1"),"laminate_grade_assignment":(laminate_grade_assignment,"1")})
