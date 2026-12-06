@@ -11,7 +11,7 @@ from biosoft_construction import WORLD,to_world,command_from_text,nearest_snap
 from node_editor import NodeEditor
 from recipe_lab import RecipeLab
 
-OPS={"tet_box","linear_material","tet_traction","tet_visual","outline","skeleton","body","mold","material_fit","implicit","implicit_mesh","polyline","silicone_recipe","composite_recipe","recipe_fit"}
+OPS={"tet_box","linear_material","tet_traction","tet_visual","outline","skeleton","body","mold","material_fit","implicit","implicit_mesh","polyline","silicone_recipe","composite_recipe","recipe_fit","laminate_regions","laminate_recipe"}
 VIEWS=("Top","Perspective","Front","Right")
 
 
