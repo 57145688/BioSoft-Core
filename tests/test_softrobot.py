@@ -1,7 +1,7 @@
 """Soft-robot SOFA scene contract tests; requires build123d and gmsh."""
 import importlib.util,json,tempfile,unittest
 from pathlib import Path
-from biosoft_softrobot import build_softrobot,hollow_box
+from biosoft_softrobot import build_softrobot,hollow_box,_sorted_connectivity
 
 HAS=all(importlib.util.find_spec(x) is not None for x in ("build123d","gmsh"))
 
@@ -28,6 +28,21 @@ class SoftRobotTests(unittest.TestCase):
                 self.assertIn(name,runner)
             for name in ("hollow_body.step","mesh.msh","mesh.json","scene.json","report.json"):
                 self.assertTrue((out/name).is_file())
+    def test_unsorted_node_tags(self):
+        nodes,tets,tris=_sorted_connectivity(
+            [40,10,70,20],[[0,0,1],[0,0,0],[1,0,0],[0,1,0]],
+            [10,70,20,40],[10,20,70])
+        self.assertEqual(nodes.tolist(),[[0,0,0],[0,1,0],[0,0,1],[1,0,0]])
+        self.assertEqual(tets.tolist(),[[0,3,1,2]])
+        self.assertEqual(tris.tolist(),[[0,1,3]])
+        with self.assertRaises(ValueError):
+            _sorted_connectivity([40,10,70,20],nodes,[10,70,20,99],[10,20,70])
+    def test_wall_threshold(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(ValueError):
+                hollow_box([40,20,10],[39.02,10,4],tmp)
+            body=hollow_box([40,20,10],[39,10,4],tmp)
+            self.assertAlmostEqual(body["volume_mm3"],6440,places=5)
     def test_rejections(self):
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaises(ValueError):hollow_box([40,20,10],[40,10,4],tmp)
