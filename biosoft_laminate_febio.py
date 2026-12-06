@@ -5,7 +5,7 @@ import xml.etree.ElementTree as ET
 from biosoft_laminate_materials import constrained_patch
 from biosoft_tet_mesh import sub,cross
 from biosoft_febio import compare_displacements
-from biosoft_febio_results import read_final_displacements
+from biosoft_febio_results import read_final_displacements,read_final_element_stress,has_record
 
 def laminate_problem(mesh,core_young_pa=2000000,face_young_pa=1000000,poisson=.25,traction_pa=1000):
     reference=constrained_patch(mesh,core_young_pa,face_young_pa,poisson,traction_pa)
@@ -84,14 +84,41 @@ def build_laminate_deck(problem):
     output=add(root,"Output")
     plot=add(output,"plotfile",type="febio")
     add(plot,"var",type="displacement");add(plot,"var",type="stress")
-    add(add(output,"logfile"),"node_data",data="ux;uy;uz",name="biosoft_displacement",delim=",")
+    log=add(output,"logfile")
+    add(log,"node_data",data="ux;uy;uz",name="biosoft_displacement",delim=",")
+    add(log,"element_data",data="sx;sy;sz;sxy;syz;sxz",name="biosoft_stress",delim=",")
     ET.indent(root)
     return ET.tostring(root,encoding="unicode",xml_declaration=True)
 
-def review_laminate_log(problem,log_text):
+def expected_element_stress(problem):
+    """Uniform constrained-strain Cauchy stress, independent of region modulus."""
+    p=validate_problem(problem)
+    lateral=p["traction_pa"]*p["poisson"]/(1-p["poisson"])
+    return [[lateral,lateral,p["traction_pa"],0.,0.,0.] for _ in p["mesh"]["elements"]]
+
+def compare_element_stress(problem,stress_pa):
+    p=validate_problem(problem)
+    expected=expected_element_stress(p)
+    if len(stress_pa)!=len(expected) or any(len(v)!=6 or not all(math.isfinite(x) for x in v) for v in stress_pa):
+        raise ValueError("complete finite element stress tensors required")
+    scale=max(abs(x) for v in expected for x in v)
+    error=max(abs(a-b) for va,vb in zip(expected,stress_pa) for a,b in zip(va,vb))
+    limit=max(1e-8,0.01*scale)
+    return {"status":"PASS" if error<=limit else "FAIL","max_error_pa":error,"tolerance_pa":limit,
+            "stress_order":["xx","yy","zz","xy","yz","xz"],
+            "scope":"element stress comparison only, not reaction or solver certification"}
+
+def review_laminate_log(problem,log_text,require_stress=False):
     p=validate_problem(problem)
     if not any(re.fullmatch(r"\s*N\s*O\s*R\s*M\s*A\s*L\s+T\s*E\s*R\s*M\s*I\s*N\s*A\s*T\s*I\s*O\s*N\s*",line,re.I) for line in log_text.splitlines()):
         raise ValueError("normal termination not found")
     result=read_final_displacements(log_text,len(p["mesh"]["nodes_mm"]))
+    stress=None
+    if has_record(log_text,"biosoft_stress"):
+        s=read_final_element_stress(log_text,len(p["mesh"]["elements"]))
+        stress={**s,"comparison":compare_element_stress(p,s["element_stress_pa"])}
+    elif require_stress:
+        raise ValueError("element stress record not found")
+    scope="displacement"+(" and element stress" if stress else "")+" comparison only; reaction, interface and nonlinear qualification pending"
     return {**result,"comparison":compare_displacements(p,result["displacements_mm"]),
-            "scope":"external displacement only; stress/reaction/nonlinear qualification pending"}
+            "stress_review":stress,"scope":scope}

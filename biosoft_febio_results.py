@@ -1,10 +1,10 @@
-"""Strict extraction of named inline FEBio data records; mm displacements."""
+"""Strict extraction of named inline FEBio data records; mm displacements and Pa element stress."""
 import math,re
 from biosoft_febio import compare_displacements
 from biosoft_fe_problem import traction_problem
 
-def read_final_displacements(log_text,node_count,expected_time=1.0):
-    if type(node_count) is not int or not 1<=node_count<=100000 or not math.isfinite(expected_time):
+def _read_final_records(log_text,name,width,count,expected_time):
+    if type(count) is not int or not 1<=count<=100000 or not math.isfinite(expected_time):
         raise ValueError("invalid expected result dimensions")
     if len(log_text)>20_000_000:raise ValueError("log exceeds review limit")
     lines=log_text.splitlines()
@@ -18,28 +18,42 @@ def read_final_displacements(log_text,node_count,expected_time=1.0):
         step=re.fullmatch(r"\s*Step\s*=\s*(\d+)\s*",lines[header])
         time=re.fullmatch(r"\s*Time\s*=\s*(\S+)\s*",lines[header+1])
         data=re.fullmatch(r"\s*Data\s*=\s*(.*?)\s*",lines[header+2])
-        if not data or data[1].strip('"')!="biosoft_displacement":continue
-        if not step or not time:raise ValueError("invalid displacement record header")
+        if not data or data[1].strip('"')!=name:continue
+        if not step or not time:raise ValueError("invalid "+name+" record header")
         t=float(time[1])
         if not math.isfinite(t):raise ValueError("invalid time")
         rows={}
         start=header+3
-        for row in lines[start:start+node_count]:
+        for row in lines[start:start+count]:
             fields=row.strip().split(",")
-            if len(fields)!=4:raise ValueError("invalid displacement row")
+            if len(fields)!=width+1:raise ValueError("invalid "+name+" row")
             k=int(fields[0]);v=[float(x) for x in fields[1:]]
-            if not 1<=k<=node_count or k in rows or not all(math.isfinite(x) for x in v):raise ValueError("invalid or duplicate node")
+            if not 1<=k<=count or k in rows or not all(math.isfinite(x) for x in v):raise ValueError("invalid or duplicate "+name+" entry")
             rows[k]=v
-        if len(rows)!=node_count:raise ValueError("incomplete displacement record")
-        following=start+node_count
+        if len(rows)!=count:raise ValueError("incomplete "+name+" record")
+        following=start+count
         if following<len(lines) and re.match(r"\s*\d+\s*,",lines[following]):
-            raise ValueError("unexpected extra displacement row")
-        records.append((int(step[1]),t,[rows[k] for k in range(1,node_count+1)]))
-    if not records:raise ValueError("no named displacement record")
+            raise ValueError("unexpected extra "+name+" row")
+        records.append((int(step[1]),t,[rows[k] for k in range(1,count+1)]))
+    if not records:raise ValueError("no named "+name+" record")
     if any(b[0]<=a[0] or b[1]<=a[1] for a,b in zip(records,records[1:])):raise ValueError("nonmonotonic records")
     step,t,v=records[-1]
     if not math.isclose(t,expected_time,rel_tol=0,abs_tol=1e-8):raise ValueError("final time not reached")
-    return {"step":step,"time":t,"displacements_mm":v}
+    return {"step":step,"time":t,"rows":v}
+
+def has_record(log_text,name):
+    for line in log_text.splitlines():
+        data=re.fullmatch(r"\s*Data\s*=\s*(.*?)\s*",line)
+        if data and data[1].strip('"')==name:return True
+    return False
+
+def read_final_displacements(log_text,node_count,expected_time=1.0):
+    r=_read_final_records(log_text,"biosoft_displacement",3,node_count,expected_time)
+    return {"step":r["step"],"time":r["time"],"displacements_mm":r["rows"]}
+
+def read_final_element_stress(log_text,element_count,expected_time=1.0):
+    r=_read_final_records(log_text,"biosoft_stress",6,element_count,expected_time)
+    return {"step":r["step"],"time":r["time"],"element_stress_pa":r["rows"]}
 
 def review_log(problem,log_text):
     if problem!=traction_problem(problem["mesh"],problem["material"],problem["traction_pa"]):raise ValueError("modified problem")

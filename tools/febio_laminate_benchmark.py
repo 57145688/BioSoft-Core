@@ -22,7 +22,8 @@ def main():
     write("problem.json",p)
     (out/"benchmark.feb").write_text(build_laminate_deck(p),encoding="utf-8")
     status={"status":"DECK_GENERATED","external_solver_verified":False,
-            "scope":"synthetic laminate; displacement only; no stress or reaction qualification"}
+            "stress_record_included":True,
+            "scope":"synthetic laminate; displacement and element stress review require native execution"}
     if exe:
         status["status"]="EXECUTION_NOT_CONFIRMED"
         try:
@@ -34,11 +35,15 @@ def main():
             if proc.returncode==0 and all((out/n).is_file() and (out/n).stat().st_size>0 for n in ("benchmark.log","benchmark.xplt")):
                 path=out/"benchmark.log"
                 if path.stat().st_size>20_000_000:raise ValueError("log exceeds review limit")
-                review=review_laminate_log(p,path.read_text(encoding="utf-8",errors="replace"))
-                write("displacement_review.json",review)
-                status["status"]="DISPLACEMENT_MATCH_REVIEW_REQUIRED" if review["comparison"]["status"]=="PASS" else "DISPLACEMENT_MISMATCH"
-        except (OSError,ValueError,subprocess.TimeoutExpired) as e:
+                review=review_laminate_log(p,path.read_text(encoding="utf-8",errors="replace"),require_stress=True)
+                write("result_review.json",review)
+                d=review["comparison"]["status"];s=review["stress_review"]["comparison"]["status"]
+                status["status"]=("DISPLACEMENT_STRESS_MATCH_REVIEW_REQUIRED" if d=="PASS" and s=="PASS"
+                                  else "STRESS_MISMATCH" if d=="PASS" else "DISPLACEMENT_MISMATCH")
+        except (OSError,subprocess.TimeoutExpired) as e:
             status["error"]=str(e)
+        except ValueError as e:
+            status.update(status="REVIEW_NOT_CONFIRMED",error=str(e))
     status["artifacts"]={}
     for f in sorted(out.iterdir()):
         if f.is_file():
@@ -46,5 +51,5 @@ def main():
             status["artifacts"][f.name]={"sha256":digest,"size_bytes":f.stat().st_size}
     write("status.json",status)
     print(json.dumps(status,indent=2,allow_nan=False))
-    return int(status["status"] in ("EXECUTION_NOT_CONFIRMED","DISPLACEMENT_MISMATCH"))
+    return int(status["status"] in ("EXECUTION_NOT_CONFIRMED","REVIEW_NOT_CONFIRMED","DISPLACEMENT_MISMATCH","STRESS_MISMATCH"))
 if __name__=="__main__":sys.exit(main())
