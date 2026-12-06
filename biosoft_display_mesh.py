@@ -20,6 +20,9 @@ def brep_preview(shape):
     return wireframe([(v.X,v.Y,v.Z) for v in vertices],faces,"BRep tessellation (0.1 mm)")
 
 def display_records(op,value):
+    if op=="laminate_regions":
+        from biosoft_composite_regions import validate_partition,box_edges
+        return [wireframe(*box_edges(r),"Exact rectangular region: "+r["id"]) for r in validate_partition(value)["regions"]]
     if op=="polyline":
         pts=value["points_mm"]
         return [wireframe(pts,[(i,i+1) for i in range(len(pts)-1)],"Exact polyline")]
