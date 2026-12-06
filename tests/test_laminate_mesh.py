@@ -39,3 +39,18 @@ class LaminateMeshTests(unittest.TestCase):
         m["element_regions"][0]="core"
         with self.assertRaises(ValueError): assign_recipe_grades(m,laminate_recipe(p,"ds10","ef30"))
         with self.assertRaises(ValueError): laminate_mesh(p,[True,2,1])
+
+    def test_design_cli_end_to_end(self):
+        import json, subprocess, sys, tempfile
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d)/"result"
+            subprocess.run([sys.executable,str(root/"tools/design_cli.py"),
+                            str(root/"examples/laminate_fe_demo.json"),
+                            "--output",str(out)],check=True,capture_output=True)
+            data = json.loads((out/"assignment/result.json").read_text(encoding="utf-8"))
+            self.assertEqual(data["element_grades"].count("ds10"),24)
+            self.assertEqual(data["element_grades"].count("ef30"),48)
+            self.assertAlmostEqual(data["mesh"]["volume_mm3"],9600)
+            self.assertEqual(data["constitutive_status"],"HOLD_MEASURED_MATERIAL_REQUIRED")
