@@ -26,8 +26,18 @@ The attached Grasshopper workflow is now covered by a first fixed BRep chain, no
 | Procurement catalog | `biosoft_recipe.catalog()`: 6 Smooth-On grades with shore, density, pot life, cure, tensile, modulus, elongation, tear, manufacturer URL, Taobao search | 材料 → 材料目录 / 采购搜索 | `procurement_verified=False`; links are search/source links, not validated listings |
 | Product spec cross-check | `biosoft_procurement.verify_product()` compares user-entered listing metadata with the catalog (shore scale/value exact, density within 5%) | 材料 → 商品参数核对 | Listing metadata only; no scraping, supplier audit, order or release |
 | Simulation | Internal laminate FEA, FEBio 4.13 displacement+stress benchmark, SOFA evidence, STEP small-displacement FEA, SfePy nonlinear benchmark, demold screen | 仿真 → calculate / laminate / STEP FEA / SfePy / status / results | FEBio stress gate PASS; reactions and interface models still HOLD; SfePy needs the separate `.venv-sfepy` |
+| Soft-robot SOFA | Hollow BRep → gmsh Tet4 → `scene.json` + `run_sofa.py` (pressure cavity, fixed base) | 仿真 → SOFA 软体气腔 | `SCENE_GENERATED`; SOFA runtime not verified in this environment |
 | MCP | `tools/biosoft_mcp.py` (computation), `tools/biosoft_agent_mcp.py` (design proposals), `tools/biosoft_fea_mcp.py` (CAE), smoke scripts | AI / MCP → help / three smokes / proposal review / workspace | MCP only proposes; local human approval with SHA-256 is required and cannot be self-approved |
 | Upstream projects | `research/upstreams.lock.json`: geomdl, meshio, freecad-mcp, cadpilot, rhinomcp, rhino-gh-mcp, sfepy, sofa, softrobots, febio | 帮助 → 开源组件与流程 | Pinned research snapshots; geomdl/meshio/sfepy have runnable commands, the rest are reference-only |
 
 Not included: live marketplace scraping, supplier qualification, automatic purchase, arbitrary Grasshopper component library / data trees, and manufacturing release. These remain explicit non-claims.
+
+## Soft-robot SOFA scene generation (2026-12-06)
+Inspired by the Cushion data model, a first scene generator now covers:
+
+`hollow BRep` (concentric outer/cavity boxes, wall ≥ 0.5 mm) → `gmsh Tet4` (cavity surface classified by bounds, fixed base at z-min, volume cross-check ≤5%) → `scene.json` + `run_sofa.py` + `report.json`.
+
+The runner uses `TetrahedronFEMForceField` (`method="large"`), `DiagonalMass`, `PartialFixedProjectiveConstraint` and SoftRobots `SurfacePressureConstraint`; units are mm / kPa / kg / s. Example: 30×20×10 mm outer, 20×8×4 mm cavity, 3 mm mesh → 480 nodes, 1521 tets, 212 cavity triangles, 102 fixed nodes, 5360 mm³, minSICN 0.324.
+
+Status is `SCENE_GENERATED` with `sofa_runtime_verified=false`. Running requires SofaPython3 + SoftRobots on P52; this environment only verifies mesh/scene structure. No solver result, pressure rating or manufacturing release is claimed.
 
