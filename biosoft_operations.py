@@ -116,6 +116,20 @@ def polyline(p,i):
     return _registered(p,i,build)
 OPERATIONS["polyline"]=(polyline,"1")
 
+def brep_source(p,i):
+    from biosoft_brep_nodes import source
+    return source(p,i)
+def brep_offset(p,i):
+    from biosoft_brep_nodes import offset_node
+    return offset_node(p,i)
+def brep_boundary(p,i):
+    from biosoft_brep_nodes import boundary
+    return boundary(p,i)
+def brep_extrude(p,i):
+    from biosoft_brep_nodes import extrude
+    return extrude(p,i)
+OPERATIONS.update({k:(v,"1") for k,v in {"brep_source":brep_source,"brep_offset":brep_offset,"brep_boundary":brep_boundary,"brep_extrude":brep_extrude}.items()})
+
 def silicone_recipe(p,i):
     from biosoft_recipe import recipe
     return _registered(p,i,recipe)

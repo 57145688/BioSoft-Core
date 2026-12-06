@@ -4,13 +4,23 @@ on:
   push:
     paths:
       - 'biosoft_cad_toolkit.py'
+      - 'biosoft_brep_nodes.py'
+      - 'biosoft_graph_document.py'
+      - 'biosoft_operations.py'
       - 'tests/test_cad_toolkit.py'
+      - 'tests/test_brep_nodes.py'
+      - 'tools/design_cli.py'
       - 'tools/cad_workbench.py'
       - '.github/workflows/cad-toolkit.yml'
   pull_request:
     paths:
       - 'biosoft_cad_toolkit.py'
+      - 'biosoft_brep_nodes.py'
+      - 'biosoft_graph_document.py'
+      - 'biosoft_operations.py'
       - 'tests/test_cad_toolkit.py'
+      - 'tests/test_brep_nodes.py'
+      - 'tools/design_cli.py'
       - 'tools/cad_workbench.py'
       - '.github/workflows/cad-toolkit.yml'
 permissions:
@@ -26,4 +36,4 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install -r requirements-geometry.txt
       - run: python -m pip check
-      - run: python -m unittest tests.test_cad_toolkit -v
+      - run: python -m unittest tests.test_cad_toolkit tests.test_brep_nodes -v

@@ -24,6 +24,8 @@ DEFAULTS.update({"laminate_regions":{"length_mm":60,"width_mm":20,"core_thicknes
 
 SLOTS.update({"laminate_tet_mesh":{"partition":"laminate_regions"},"laminate_grade_assignment":{"mesh":"laminate_tet_mesh","recipe":"laminate_recipe"},"laminate_material_binding":{"mesh":"laminate_tet_mesh","recipe":"laminate_recipe"},"laminate_constrained_patch":{"mesh":"laminate_tet_mesh"}})
 DEFAULTS.update({"laminate_tet_mesh":{"divisions":[2,2,1]},"laminate_grade_assignment":{},"laminate_material_binding":{"coupons":{}},"laminate_constrained_patch":{"core_young_pa":2000000,"face_young_pa":1000000,"poisson":0.25,"traction_pa":10000}})
+SLOTS.update({"brep_source":{},"brep_offset":{"shape":"brep_source"},"brep_boundary":{"shape":"brep_offset"},"brep_extrude":{"face":"brep_boundary"}})
+DEFAULTS.update({"brep_source":{"source":"box","size_mm":[20,20,5]},"brep_offset":{"amount_mm":2},"brep_boundary":{},"brep_extrude":{"height_mm":10}})
 def validate_graph(doc,complete=True):
     nodes=doc["nodes"]
     if not isinstance(nodes,list) or not 1<=len(nodes)<=100:raise ValueError("1–100 nodes required")
