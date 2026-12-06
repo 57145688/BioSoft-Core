@@ -1,0 +1,62 @@
+{
+  "nodes": [
+    {
+      "id": "laminate",
+      "op": "laminate_regions",
+      "parameters": {
+        "length_mm": 60,
+        "width_mm": 20,
+        "core_thickness_mm": 4,
+        "face_thickness_mm": 2
+      }
+    },
+    {
+      "id": "recipe",
+      "op": "laminate_recipe",
+      "inputs": {
+        "partition": "laminate"
+      },
+      "parameters": {
+        "inner_grade": "ds10",
+        "outer_grade": "ef30",
+        "allowance_percent": 5
+      }
+    },
+    {
+      "id": "mesh",
+      "op": "laminate_tet_mesh",
+      "inputs": {
+        "partition": "laminate"
+      },
+      "parameters": {
+        "divisions": [
+          2,
+          2,
+          1
+        ]
+      }
+    },
+    {
+      "id": "assignment",
+      "op": "laminate_grade_assignment",
+      "inputs": {
+        "mesh": "mesh",
+        "recipe": "recipe"
+      },
+      "parameters": {}
+    },
+    {
+      "id": "patch",
+      "op": "laminate_constrained_patch",
+      "inputs": {
+        "mesh": "mesh"
+      },
+      "parameters": {
+        "core_young_pa": 2000000,
+        "face_young_pa": 1000000,
+        "poisson": 0.25,
+        "traction_pa": 10000
+      }
+    }
+  ]
+}
