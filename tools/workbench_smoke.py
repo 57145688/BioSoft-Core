@@ -29,6 +29,10 @@ def main():
     try:
         app=Workbench(root);root.update()
         check("initial calculation",not app.scene.stale)
+        for menu,label in (("隐式","SDF 隐式场"),("装配","装配编辑"),("材料","材料试样与拟合"),("仿真","STEP 小位移有限元"),("制造","凹模与平盖"),("软体专属","气腔压力响应")):
+            try:menu_index(app.menu_items[menu],label);found=True
+            except Exception:found=False
+            check(f"domain menu {menu}: {label}",found)
         app.menu_items["文件"].invoke(menu_index(app.menu_items["文件"],"打开三层试样"));root.update()
         check("file menu opens laminate example",not app.scene.stale and "FE" in app.scene.snapshot()["layers"])
         check("four mapped viewports",all(app.views[v][1].winfo_ismapped() for v in VIEWS))
