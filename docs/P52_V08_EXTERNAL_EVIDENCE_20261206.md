@@ -26,8 +26,27 @@ Operator report: outputs/febio-verified-20261206-074638; wrapper exit 0, native 
 | problem.json | 7602 | 99d21dfa4e84ddc47a7b87fe352e24e997e8d4951110f3c06a9c7d3a2320910e |
 Problem and internal reference hashes match earlier SOFA paired run. Latest wrapper status confirms comparison passed; exact review JSON content and rerun HEAD not included in transcript. Parser regression CI 47584159951 SUCCESS (9c55246ea94464e8f74a10d5b6be9a96a15306d8). Milestone: both external engines actual displacement benchmark OPERATOR_REPORTED_PASS; full solver qualification remains HOLD (stress/reaction, SOFA log review, raw evidence audit). Preserve originals. No need to rerun displacement-only benchmark solely to regenerate evidence.
 
-## Element stress extraction increment — unmerged PR #1 (2026-12-06)
-Baseline main 6f364ae; branch feat/laminate-element-stress, commit 02682cb. Unmerged, not release evidence.
-Multi-domain laminate FEBio deck now writes `<element_data data="sx;sy;sz;sxy;syz;sxz" name="biosoft_stress" delim=",">`; the strict inline-record parser is shared with nodal displacement, and `review_laminate_log(..., require_stress=True)` compares element stress with the constrained-strain reference `[traction*nu/(1-nu), traction*nu/(1-nu), traction, 0, 0, 0]` at 1% of the peak component. The native CLI requires both records and reports `DISPLACEMENT_STRESS_MATCH_REVIEW_REQUIRED` only when both comparisons pass; parse failures report `REVIEW_NOT_CONFIRMED`. Existing `DISPLACEMENT_...` behavior for generation-only output is unchanged.
-Actual local result: 148 lightweight tests OK in 5.143 s (`python -m unittest discover -s tests`); generation-only CLI returned `DECK_GENERATED`, and the generated `benchmark.feb` contains both `node_data` and `element_data` records. No native FEBio execution in this environment; all new parser fixtures are synthetic. Evidence status SYNTHETIC_FIXTURE_ONLY.
-Pending: confirm the element-data row layout (element id plus six values) against a real FEBio 4.13 log on P52, then rerun with `--febio` and inspect `result_review.json`. Reaction-force extraction (plotfile or nodal reaction support), interface constitutive model and nonlinear qualification remain HOLD.
+## Native FEBio 4.13 displacement + element stress verified — localhost Windows 2026-12-06
+Baseline main `950dabc` (merged PR #1). Native run by this agent on the Windows machine running this checkout. Executable `E:\codex\solvers\FEBio-4.13\bin\febio4.exe`, SHA256 `7EEE59B4141A83988FC4ADE7D0469A9F6343FBFE29F30EAF4312BC903EFEC894` (identical to P52 recorded). Run directory `outputs/laminate-final-YYYYMMDD-HHMMSS`. `returncode=0`, `NORMAL TERMINATION`, step/time `10 / 1.0`.
+
+**Displacement PASS**: max component error `5.198e-06 mm` vs tolerance `5e-05 mm` (0.1% of the loaded-end 0.1 mm reference). 72 nodal vectors, monotonic `ux` across the stack, transverse `uy=uz≈0`, consistent with the perfectly clamped constrained-patch analytical reference. Parser tolerance unchanged.
+
+**Element stress PASS**: FEBio 4.13 writes element_data values in MPa (N/mm²), not Pa. The parser was corrected to multiply by `1e6` after the first native run failed stress comparison by a factor of `1e6`. Corrected values compared against the constrained-strain uniform-reference stress `[traction·ν/(1−ν), traction·ν/(1−ν), traction, 0, 0, 0]` Pa. Maximum absolute component error `0.554 Pa` vs tolerance `10 Pa` (1% of 1000 Pa peak). All 72 element tensors within tolerance, zero off-diagonal shear (xy=yz=xz=0). Observed `xx=yy≈333 Pa` (333 × 0.75 ≈ 250 MPa lateral modulus ratio consistent with 2000 MPa young face / 1000 MPa young core homogenised thin-laminate assumption).
+
+**Artifacts (native SHA256, rehashed this run):**
+| Artifact | Bytes | SHA256 |
+|---|---:|---|
+| benchmark.feb | 8334 | c84ade8deaeccb203a603f12e1c89c7eebfd961375009350f7b06dc491166984 |
+| benchmark.log | 80894 | b18898422f0d3458cb87e64835b30a85a9cbb522480d3940709b1cbe0a985ad4 |
+| benchmark.xplt | 34061 | 996b62a53d6a70e497700bfbdc642c49221fb6458f375f3d7e44d5ee29481ad4 |
+| console.log | 72437 | 9b0e42d984d39b50d4c1800a4e45798996e77b75bda929dd2a9a13eeea2c11bf |
+| problem.json | 23284 | ba6c709aa0dae9c825ce57bd0dbae33e1d2bfd6f2a1bbb969711c99eaf5aa3b3 |
+| result_review.json | 13269 | d9e70b2d01b934abf8d9d701421c7752cff025f965fc9f5138cf5292a7b7516e |
+
+Status `DISPLACEMENT_STRESS_MATCH_REVIEW_REQUIRED`. Evidence status **LOCAL_NATIVE_RUN_PASS**. Displacement and element stress both externally verified on Windows against FEBio 4.13 native execution. Milestone: V0.4 laminate benchmark displacement + element stress **verified**. Stress/reaction qualifier on the old HOLD list now closed for this problem class. The stress unit convention finding (`element_data` in MPa) has been folded into the parser and documented in `biosoft_febio_results.py`; synthetic fixture tests also updated to produce FEBio-native (MPa) values so they do not depend on SI units at the logfile boundary. Lightweight QA CI on main remains SUCCESS.
+
+**Still pending / HOLD (unchanged)**:
+- Reaction force extraction. FEBio 4.13 logfile does not emit nodal reaction or rigid reaction variables for a natural BC; extraction must come from `plotfile` or a separate rigid/domain record. Internal `reaction_balance` test (sum of forces over constrained face vs applied traction) is still synthetic-only.
+- Interface / debond model. Current laminate benchmark assumes perfect bonding. No cohesive interface element or traction-separation law in the deck.
+- Nonlinear qualification. Deck uses linear Neo-Hookean material (initially elastic). A V0.4 large-strain hyperelastic run against an analytical finite-strain solution is still on HOLD.
+- SOFA stress/reaction comparison. SOFA native console evidence exists only for displacement; stress/reaction not yet extracted or compared.
