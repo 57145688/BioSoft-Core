@@ -23,6 +23,19 @@ def display_records(op,value):
     if op=="laminate_regions":
         from biosoft_composite_regions import validate_partition,box_edges
         return [wireframe(*box_edges(r),"Exact rectangular region: "+r["id"]) for r in validate_partition(value)["regions"]]
+    if op=="laminate_tet_mesh":
+        colors={"lower_face":"#417caa","core":"#b35989","upper_face":"#417caa"}
+        records=[]
+        for region in value["partition"]["regions"]:
+            k=region["id"]
+            cells=[t for t,tag in zip(value["elements"],value["element_regions"]) if tag==k]
+            used=sorted({i for t in cells for i in t})
+            remap={i:j for j,i in enumerate(used)}
+            rec=wireframe([value["nodes_mm"][i] for i in used],
+                          [[remap[i] for i in t] for t in cells],"Tet4 region: "+k)
+            rec.update(region_id=k,color=colors[k])
+            records.append(rec)
+        return records
     if op=="polyline":
         pts=value["points_mm"]
         return [wireframe(pts,[(i,i+1) for i in range(len(pts)-1)],"Exact polyline")]
