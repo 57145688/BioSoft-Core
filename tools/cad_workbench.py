@@ -175,6 +175,7 @@ class Workbench:
             # ------- Solid / 实体 -------
             ("实体",(
                 ("轮廓拉伸实体 ✅",self.outline_pipeline),
+                ("BRep 流程：轮廓→偏移→边界→拉伸 ✅",self.brep_flow),
                 ("立方体 Box ✅",lambda:self.cad_primitive("box")),
                 ("圆柱 Cylinder ✅",lambda:self.cad_primitive("cylinder")),
                 ("球 Sphere ✅",lambda:self.cad_primitive("sphere")),
@@ -270,6 +271,7 @@ class Workbench:
             # ------- Panels / 面板 -------
             ("面板",(
                 ("节点编辑器 Grasshopper 风格 ✅",self.open_nodes),
+                ("BRep 节点链（模板）✅",self.open_brep_nodes),
                 ("材料配方实验室 ✅",self.open_recipes),
                 ("对象属性 / 树 ✅",self._stub("右侧 Treeview + 参数表",False)),
                 ("工程结果 ResultIndex ✅",self._stub("biosoft_result_index 已验证")),
@@ -461,6 +463,37 @@ class Workbench:
             self.refresh()
         except Exception as e:
             self.message("OUTLINE ERROR: "+str(e));messagebox.showerror("轮廓与骨架失败",str(e),parent=self.root)
+    def brep_flow(self):
+        path=filedialog.askopenfilename(title="BRep 流程：选择轮廓 JSON",filetypes=[("JSON","*.json"),("All files","*.*")])
+        if not path:return
+        values={}
+        for key,title,default in (("scale","单位比例 mm/unit","1"),("thickness","源板厚度 mm","5"),
+                                  ("offset","偏移量 mm","2"),("height","拉伸高度 mm","10")):
+            value=simpledialog.askstring("BRep 流程",title,initialvalue=default,parent=self.root)
+            if value is None:return
+            values[key]=self._cad_floats(value,1)[0]
+        try:
+            from biosoft_outline import load_outline
+            from biosoft_brep_nodes import source,offset_node,boundary,extrude
+            poly=load_outline(Path(path),values["scale"])
+            src=source({"source":"outline","points":[list(p) for p in poly.exterior.coords],"thickness_mm":values["thickness"]},{})
+            off=offset_node({"amount_mm":values["offset"]},{"shape":src})
+            face=boundary({},{"shape":off})
+            solid=extrude({"height_mm":values["height"]},{"face":face})
+            out=self.cad_next_dir()/"brep_flow"
+            cad.export(solid,out,"brep_flow");self.cad_add("brep_flow",solid)
+            a=cad.analyze(solid)
+            self.message(f"BRep 流程：边界面积 {face.area:.6g} mm² | 体积 {a['volume_mm3']:.6g} mm³ | {out}")
+            self.refresh()
+        except Exception as e:
+            self.message("BREP FLOW ERROR: "+str(e));messagebox.showerror("BRep 流程失败",str(e),parent=self.root)
+    def open_brep_nodes(self):
+        doc={"nodes":[
+            {"id":"brep_source_1","op":"brep_source","inputs":{},"parameters":{"source":"box","size_mm":[20,20,5]}},
+            {"id":"brep_offset_1","op":"brep_offset","inputs":{"shape":"brep_source_1"},"parameters":{"amount_mm":2}},
+            {"id":"brep_boundary_1","op":"brep_boundary","inputs":{"shape":"brep_offset_1"},"parameters":{}},
+            {"id":"brep_extrude_1","op":"brep_extrude","inputs":{"face":"brep_boundary_1"},"parameters":{"height_mm":10}}]}
+        NodeEditor(self.root,None,None,document=doc)
     def fabrication(self):
         path=filedialog.askopenfilename(title="选择轮廓 JSON",filetypes=[("JSON","*.json"),("All files","*.*")])
         if not path:return

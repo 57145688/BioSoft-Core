@@ -38,6 +38,11 @@ def main():
             from biosoft_geometry import export_model
             parts=[("body",value)] if n["op"]=="body" else list(zip(("tray","cover"),value))
             value={name:export_model(shape,folder,name) for name,shape in parts}
+        if n["op"] in ("brep_source","brep_offset","brep_extrude"):
+            from biosoft_geometry import export_model
+            value=export_model(value,folder,n["op"])
+        if n["op"]=="brep_boundary":
+            value={"kind":"planar_face","area_mm2":float(value.area),"planar":bool(value.is_planar)}
         (folder/"result.json").write_text(json.dumps(value,indent=2,allow_nan=False),encoding="utf-8")
         reports[k]={"operation":n["op"],"fingerprint":hashes[k],"result":str(Path(k)/"result.json")}
     (a.output/"manifest.json").write_text(json.dumps({"status":"generated","scope":"research geometry and data only","nodes":reports},indent=2),encoding="utf-8")
