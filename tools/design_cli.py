@@ -9,6 +9,7 @@ def main():
     p=argparse.ArgumentParser()
     p.add_argument("project",type=Path)
     p.add_argument("--output",type=Path,required=True)
+    p.add_argument("--export-region-brep",action="store_true",help="also export verified analytic region BReps")
     a=p.parse_args()
     if a.project.stat().st_size>2_000_000:raise ValueError("project too large")
     nodes=json.loads(a.project.read_text(encoding="utf-8"))["nodes"]
@@ -21,6 +22,9 @@ def main():
     reports={}
     for n in nodes:
         k=n["id"];value=values[k];folder=a.output/k;folder.mkdir()
+        if n["op"]=="laminate_regions" and a.export_region_brep:
+            from biosoft_composite_regions import export_partition
+            value=export_partition(value,folder)
         if n["op"]=="outline":
             value={"points":list(value.exterior.coords),"area_mm2":value.area}
         if n["op"]=="tet_visual":
