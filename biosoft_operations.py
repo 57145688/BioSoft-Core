@@ -147,3 +147,14 @@ def laminate_grade_assignment(p,i):
     if p or set(i)!={"mesh","recipe"}:raise ValueError("operation input slots mismatch")
     return assign_recipe_grades(i["mesh"],i["recipe"])
 OPERATIONS.update({"laminate_tet_mesh":(laminate_tet_mesh,"1"),"laminate_grade_assignment":(laminate_grade_assignment,"1")})
+
+
+def laminate_material_binding(p,i):
+    from biosoft_laminate_materials import bind_coupon_materials
+    if set(i)!={"mesh","recipe"}:raise ValueError("operation input slots mismatch")
+    return bind_coupon_materials(i["mesh"],i["recipe"],**p)
+def laminate_constrained_patch(p,i):
+    from biosoft_laminate_materials import constrained_patch
+    if set(i)!={"mesh"}:raise ValueError("operation input slots mismatch")
+    return constrained_patch(i["mesh"],**p)
+OPERATIONS.update({"laminate_material_binding":(laminate_material_binding,"1"),"laminate_constrained_patch":(laminate_constrained_patch,"1")})
