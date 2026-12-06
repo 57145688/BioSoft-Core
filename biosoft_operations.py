@@ -127,3 +127,12 @@ def recipe_fit(p,i):
     if set(i)!={"recipe"}:raise ValueError("operation input slots mismatch")
     return fit_recipe_material(i["recipe"],**p)
 OPERATIONS.update({k:(v,"1") for k,v in {"silicone_recipe":silicone_recipe,"composite_recipe":composite_recipe,"recipe_fit":recipe_fit}.items()})
+
+def laminate_regions(p,i):
+    from biosoft_composite_regions import laminate
+    return _registered(p,i,laminate)
+def laminate_recipe(p,i):
+    from biosoft_composite_regions import laminate_recipe as solve
+    if set(i)!={"partition"}:raise ValueError("operation input slots mismatch")
+    return solve(i["partition"],**p)
+OPERATIONS.update({"laminate_regions":(laminate_regions,"1"),"laminate_recipe":(laminate_recipe,"1")})
