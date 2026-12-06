@@ -27,12 +27,26 @@ def hollow_box(outer_mm,cavity_mm,output):
     from build123d import Box,Pos,export_step
     outer=_vec3(outer_mm,"outer size");cavity=_vec3(cavity_mm,"cavity size")
     if any(c>=o for c,o in zip(cavity,outer)):raise ValueError("cavity must be smaller than outer box")
-    if any(o-c<.5 for o,c in zip(outer,cavity)):raise ValueError("wall thickness below 0.5 mm")
+    if any(o-c<1.0 for o,c in zip(outer,cavity)):raise ValueError("wall thickness below 0.5 mm")
     base=Pos(0,0,outer[2]/2)
     shape=base*Box(*outer)-base*Box(*cavity)
     step=Path(output)/"hollow_body.step";export_step(shape,str(step))
     return {"step":step,"volume_mm3":float(shape.volume),"outer_mm":outer,"cavity_mm":cavity,
             "bounds":{"min":[-outer[0]/2,-outer[1]/2,0],"max":[outer[0]/2,outer[1]/2,outer[2]]}}
+
+def _sorted_connectivity(tags,coords,conn4,conn2):
+    """Map Gmsh tags into the same sorted coordinate index space."""
+    import numpy as np
+    tags=np.asarray(tags);coords=np.asarray(coords).reshape(-1,3)
+    order=np.argsort(tags);sorted_tags=tags[order]
+    if len(tags)!=len(coords) or len(np.unique(tags))!=len(tags):
+        raise ValueError("invalid node tags")
+    def remap(conn):
+        ix=np.searchsorted(sorted_tags,np.asarray(conn))
+        if np.any(ix>=len(tags)) or not np.array_equal(sorted_tags[ix],conn):
+            raise ValueError("invalid connectivity")
+        return ix.astype(int)
+    return coords[order],remap(conn4).reshape(-1,4),remap(conn2).reshape(-1,3)
 
 def mesh_hollow(step,outer_mm,cavity_mm,output,mesh_size_mm):
     """Mesh the hollow solid with linear tetrahedra and identify the cavity surface."""
@@ -58,13 +72,7 @@ def mesh_hollow(step,outer_mm,cavity_mm,output,mesh_size_mm):
         if not len(tri_tags):raise ValueError("no boundary triangles")
         quality=gmsh.model.mesh.getElementQualities(tet_tags,"minSICN")
         if not len(quality) or min(quality)<=0:raise ValueError("invalid tetrahedral quality")
-        tags=np.asarray(tags);coords=np.asarray(coords).reshape(-1,3)
-        order=np.argsort(tags);sorted_tags=tags[order]
-        def remap(conn):
-            ix=np.searchsorted(sorted_tags,np.asarray(conn))
-            if np.any(ix>=len(tags)) or not np.array_equal(sorted_tags[ix],conn):raise ValueError("invalid connectivity")
-            return order[ix].astype(int)
-        nodes=coords[order];tets=remap(conn4).reshape(-1,4);tris=remap(conn2).reshape(-1,3)
+        nodes,tets,tris=_sorted_connectivity(tags,coords,conn4,conn2)
         gmsh.write(str(Path(output)/"mesh.msh"))
     finally:gmsh.finalize()
     tol=max(outer)*1e-6
