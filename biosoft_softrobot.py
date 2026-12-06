@@ -95,14 +95,65 @@ def mesh_hollow(step,outer_mm,cavity_mm,output,mesh_size_mm):
     (Path(output)/"mesh.json").write_text(json.dumps(mesh,indent=2),encoding="utf-8")
     return mesh
 
+def cavity_topology(nodes, triangles):
+    """Validate a single oriented closed shell; preserve its input winding."""
+    from collections import Counter, defaultdict
+    if not triangles:
+        raise ValueError("empty cavity surface")
+    edges=Counter()
+    faces=set()
+    neighbors=defaultdict(set)
+    origin=nodes[triangles[0][0]] if all(type(i) is int and 0<=i<len(nodes) for i in triangles[0]) and triangles[0] else None
+    if origin is None:
+        raise ValueError("invalid cavity connectivity")
+    terms=[]
+    for tri in triangles:
+        if len(tri)!=3 or any(type(i) is not int or not 0<=i<len(nodes) for i in tri) or len(set(tri))!=3:
+            raise ValueError("invalid cavity connectivity")
+        key=tuple(sorted(tri))
+        if key in faces:
+            raise ValueError("duplicate cavity triangle")
+        faces.add(key)
+        pts=[nodes[i] for i in tri]
+        if any(len(p)!=3 or not all(math.isfinite(v) for v in p) for p in pts):
+            raise ValueError("invalid cavity coordinates")
+        a,b,c=([p[k]-origin[k] for k in range(3)] for p in pts)
+        u=[b[k]-a[k] for k in range(3)]
+        v=[c[k]-a[k] for k in range(3)]
+        cross=lambda x,y: (x[1]*y[2]-x[2]*y[1],x[2]*y[0]-x[0]*y[2],x[0]*y[1]-x[1]*y[0])
+        if math.hypot(*cross(u,v))==0:
+            raise ValueError("degenerate cavity triangle")
+        terms.append(sum(x*y for x,y in zip(a,cross(b,c)))/6)
+        for i,j in zip(tri,tri[1:]+tri[:1]):
+            edges[i,j]+=1
+            neighbors[i].add(j)
+            neighbors[j].add(i)
+    if any(n!=1 or edges[j,i]!=1 for (i,j),n in edges.items()):
+        raise ValueError("cavity surface is not consistently closed")
+    seen=set()
+    pending=[next(iter(neighbors))]
+    while pending:
+        i=pending.pop()
+        if i not in seen:
+            seen.add(i)
+            pending.extend(neighbors[i]-seen)
+    if len(seen)!=len(neighbors):
+        raise ValueError("disconnected cavity surface")
+    volume=math.fsum(terms)
+    if not math.isfinite(volume) or volume==0:
+        raise ValueError("invalid cavity signed volume")
+    return {"closed":True,"signed_volume_mm3":volume,
+            "orientation":"outward" if volume>0 else "inward"}
+
 def write_scene(mesh,output,pressure_kpa=20,young_kpa=18.34,poisson=.45,density_kg_m3=1000,dt_s=.01,duration_s=1.0):
     pressure=_number(pressure_kpa,"pressure",0,1000);young=_number(young_kpa,"young modulus",1,10000)
     poisson=_number(poisson,"poisson",0,.49);density=_number(density_kg_m3,"density",1,5000)
     dt=_number(dt_s,"time step",1e-4,1);duration=_number(duration_s,"duration",.01,10)
+    topology=cavity_topology(mesh["nodes_mm"],mesh["cavity_triangles"])
     mass=density*mesh["volume_mm3"]*1e-9
     scene={"schema":"biosoft.softrobot.sofa/1","units":{"length":"mm","pressure":"kPa","time":"s","mass":"kg"},
            "body":{"nodes_mm":mesh["nodes_mm"],"tetrahedra":mesh["tetrahedra"],"volume_mm3":mesh["volume_mm3"]},
-           "cavity":{"triangles":mesh["cavity_triangles"],"pressure_kpa":pressure,"closed":True},
+           "cavity":{"triangles":mesh["cavity_triangles"],"pressure_kpa":pressure,**topology},
            "fixation":{"nodes":mesh["fixed_nodes"],"directions":[1,1,1]},
            "material":{"model":"corotational_tetra","young_kpa":young,"poisson":poisson,
                        "density_kg_m3":density,"total_mass_kg":mass},
@@ -148,7 +199,7 @@ main()
 ''' % (PLUGINS,),encoding="utf-8")
     report={"schema":"biosoft.softrobot.report/1","status":"SCENE_GENERATED","sofa_runtime_verified":False,
             "nodes":len(mesh["nodes_mm"]),"tetrahedra":len(mesh["tetrahedra"]),
-            "cavity_triangles":len(mesh["cavity_triangles"]),"fixed_nodes":len(mesh["fixed_nodes"]),
+            "cavity_triangles":len(mesh["cavity_triangles"]),"cavity_topology":topology,"fixed_nodes":len(mesh["fixed_nodes"]),
             "volume_mm3":mesh["volume_mm3"],"cad_volume_mm3":mesh["cad_volume_mm3"],
             "minSICN":mesh["minSICN"],"pressure_kpa":pressure,"young_kpa":young,"poisson":poisson,
             "total_mass_kg":mass,"scope":scene["scope"]}
