@@ -183,6 +183,7 @@ def write_scene(mesh,output,pressure_kpa=20,young_kpa=18.34,poisson=.45,density_
     (Path(output)/"scene.json").write_text(json.dumps(scene,indent=2),encoding="utf-8")
     runner=Path(output)/"run_sofa.py"
     runner.write_text('''"""Generated SofaPython3 scene for the stock SOFA 26.06.00 release."""
+import argparse
 import hashlib
 import json
 import math
@@ -211,7 +212,17 @@ def cavity_volume(nodes, triangles):
                           np.cross(points[:, 1], points[:, 2])).sum() / 6)
 
 
-def solve(evidence):
+def mean_step_pressure_kpa(target_kpa, ramp_s, start_s, dt_s):
+    """Average a linear ramp and hold over a single integration interval."""
+    if ramp_s <= start_s:
+        return target_kpa
+    ramp_dt = min(dt_s, ramp_s - start_s)
+    ramp_fraction = ramp_dt / dt_s
+    mean_ramp_fraction = (start_s + 0.5 * ramp_dt) / ramp_s
+    return target_kpa * ((1.0 - ramp_fraction) + ramp_fraction * mean_ramp_fraction)
+
+
+def solve(evidence, pressure_ramp_s):
     import numpy as np
     import Sofa
     import Sofa.Core
@@ -237,6 +248,8 @@ def solve(evidence):
     steps = int(round(solver["duration_s"] / dt))
     evidence.update(dt_s=dt, pressure_kpa=pressure_kpa, raw_command=raw_command,
                     pressure_mapping="legacy_26.06_pressure_kpa_times_dt_s",
+                    pressure_ramp_s=pressure_ramp_s,
+                    pressure_step_sampling="interval_mean",
                     requested_duration_s=solver["duration_s"], planned_steps=steps)
     if steps < 1 or not math.isclose(steps * dt, solver["duration_s"],
                                        rel_tol=1e-10, abs_tol=1e-12):
@@ -277,18 +290,34 @@ def solve(evidence):
                    indices=S["fixation"]["nodes"], fixedDirections="1 1 1")
     body.addObject("LinearSolverConstraintCorrection", linearSolver="@linear")
     cavity = body.addObject("SurfacePressureConstraint", name="cavity",
-                            triangles=triangles.tolist(), value=[raw_command], valueType="pressure")
+                            triangles=triangles.tolist(),
+                            value=[0.0 if pressure_ramp_s else raw_command], valueType="pressure")
 
     Sofa.Simulation.init(root)
     try:
+        pressure_value = cavity.findData("value")
         for index in range(1, steps + 1):
-            step = {"step": index, "expected_time_s": index * dt}
+            commanded_kpa = mean_step_pressure_kpa(pressure_kpa, pressure_ramp_s,
+                                                    (index - 1) * dt, dt)
+            commanded_raw = commanded_kpa * dt
+            step = {"step": index, "expected_time_s": index * dt,
+                    "pressure_command_kpa": commanded_kpa, "raw_command": commanded_raw}
             evidence["steps"].append(step)
+            if pressure_ramp_s:
+                pressure_value.value = [commanded_raw]
             Sofa.Simulation.animate(root, dt)
             time = float(root.time.value)
             if not math.isclose(time, index * dt, rel_tol=1e-9, abs_tol=1e-12):
                 raise RuntimeError("Unexpected solver time at step {}".format(index))
             step["time_s"] = time
+            raw_readback = float(cavity.pressure.value)
+            physical_readback = raw_readback / dt
+            if not math.isfinite(physical_readback):
+                raise RuntimeError("Non-finite pressure readback at step {}".format(index))
+            step["raw_readback"] = raw_readback
+            step["pressure_readback_kpa"] = physical_readback
+            if not math.isclose(physical_readback, commanded_kpa, rel_tol=1e-6, abs_tol=1e-9):
+                raise RuntimeError("Pressure readback mismatch at step {}".format(index))
             current = np.asarray(dofs.position.value, dtype=float)
             if current.shape != reference.shape or not np.isfinite(current).all():
                 raise RuntimeError("Invalid node positions at step {}".format(index))
@@ -302,7 +331,9 @@ def solve(evidence):
                 jacobians = determinants(current, tetrahedra) / reference_det
             if not np.isfinite(jacobians).all():
                 raise RuntimeError("Non-finite tetrahedron Jacobians at step {}".format(index))
-            step["minimum_relative_jacobian"] = float(jacobians.min())
+            worst_tet = int(jacobians.argmin())
+            step["minimum_relative_jacobian"] = float(jacobians[worst_tet])
+            step["minimum_relative_jacobian_tetrahedron_index"] = worst_tet
             step["inverted_or_collapsed_tetrahedra"] = int(np.count_nonzero(jacobians <= 0))
             if step["inverted_or_collapsed_tetrahedra"]:
                 raise RuntimeError("Inverted or collapsed tetrahedra at step {}".format(index))
@@ -312,20 +343,14 @@ def solve(evidence):
             step["cavity_volume_mm3"] = volume
             if volume <= 0:
                 raise RuntimeError("Non-positive cavity volume at step {}".format(index))
-            raw_readback = float(cavity.pressure.value)
-            physical_readback = raw_readback / dt
-            if not math.isfinite(physical_readback):
-                raise RuntimeError("Non-finite pressure readback at step {}".format(index))
-            step["raw_readback"] = raw_readback
-            step["pressure_readback_kpa"] = physical_readback
-            if not math.isclose(physical_readback, pressure_kpa, rel_tol=1e-6, abs_tol=1e-9):
-                raise RuntimeError("Pressure readback mismatch at step {}".format(index))
         return current.tolist()
     finally:
         Sofa.Simulation.unload(root)
 
 
-def main():
+def main(pressure_ramp_s=0.0):
+    if not math.isfinite(pressure_ramp_s) or pressure_ramp_s < 0:
+        raise ValueError("Pressure ramp duration must be finite and nonnegative")
     out = HERE / "results"
     out.mkdir(exist_ok=True)
     final_positions = out / "final_positions.json"
@@ -335,7 +360,7 @@ def main():
     write_json(report, evidence)
     final_positions.unlink(missing_ok=True)
     try:
-        write_json(final_positions, solve(evidence))
+        write_json(final_positions, solve(evidence, pressure_ramp_s))
     except Exception as error:
         evidence.update(status="FAILED", error=str(error))
         write_json(report, evidence)
@@ -345,7 +370,10 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--pressure-ramp-s", type=float, default=0.0,
+                        help="Seconds to ramp from zero to the scene pressure (default: step load)")
+    main(parser.parse_args().pressure_ramp_s)
 ''' % (PLUGINS,),encoding="utf-8")
     report={"schema":"biosoft.softrobot.report/1","status":"SCENE_GENERATED","sofa_runtime_verified":False,
             "nodes":len(mesh["nodes_mm"]),"tetrahedra":len(mesh["tetrahedra"]),

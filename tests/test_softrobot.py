@@ -68,20 +68,36 @@ class SofaRunnerContractTests(unittest.TestCase):
             compile(runner, str(path), "exec")
             self.assertIn("BlockGaussSeidelConstraintSolver", runner)
             self.assertIn("LinearSolverConstraintCorrection", runner)
-            self.assertIn("value=[raw_command]", runner)
+            self.assertIn('cavity.findData("value")', runner)
             self.assertNotIn('pressure=S["cavity"]["pressure_kpa"]', runner)
 
-            main = runpy.run_path(str(path))["main"]
+            functions = runpy.run_path(str(path))
+            mean_pressure = functions["mean_step_pressure_kpa"]
+            self.assertEqual(mean_pressure(20, 0, 0, 0.001), 20)
+            self.assertEqual(mean_pressure(0, 0.010, 0, 0.001), 0)
+            self.assertAlmostEqual(mean_pressure(20, 0.004, 0, 0.001), 2.5)
+            self.assertAlmostEqual(mean_pressure(20, 0.0015, 0.001, 0.001), 55 / 3)
+            self.assertEqual(mean_pressure(20, 0.004, 0.004, 0.001), 20)
+            for dt, steps in ((0.001, 10), (0.0005, 20)):
+                impulse = sum(mean_pressure(20, 0.0037, i * dt, dt) * dt
+                              for i in range(steps))
+                self.assertAlmostEqual(impulse, 20 * (0.010 - 0.0037 / 2))
+
+            main = functions["main"]
+            for invalid in (-1, float("nan"), float("inf")):
+                with self.assertRaisesRegex(ValueError, "finite and nonnegative"):
+                    main(invalid)
             results = out / "results"
             results.mkdir()
             final = results / "final_positions.json"
             final.write_text("stale", encoding="utf-8")
-            def failed_solve(evidence):
+            def failed_solve(evidence, pressure_ramp_s):
+                self.assertEqual(pressure_ramp_s, 0.05)
                 evidence["steps"].append({"step": 1, "inverted_or_collapsed_tetrahedra": 1})
                 raise RuntimeError("negative Jacobian")
             with patch.dict(main.__globals__, solve=failed_solve):
                 with self.assertRaisesRegex(RuntimeError, "negative Jacobian"):
-                    main()
+                    main(0.05)
             self.assertFalse(final.exists())
             evidence = json.loads((results / "sofa_run.json").read_text(encoding="utf-8"))
             self.assertEqual(evidence["status"], "FAILED")
