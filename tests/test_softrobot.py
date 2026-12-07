@@ -15,6 +15,34 @@ class CavityTopologyTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 cavity_topology(nodes,bad)
 
+    def test_rejects_shells_touching_at_only_one_vertex(self):
+        nodes = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1],
+                 [-1, 0, 0], [0, -1, 0], [0, 0, -1]]
+        triangles = [[0, 2, 1], [0, 1, 3], [0, 3, 2], [1, 2, 3],
+                     [0, 4, 5], [0, 6, 4], [0, 5, 6], [4, 6, 5]]
+        with self.assertRaisesRegex(ValueError, "non-manifold cavity vertex"):
+            cavity_topology(nodes, triangles)
+
+    def test_rejects_pinched_vertex_on_edge_connected_surface(self):
+        # The side walls join both caps, whose inward apex is the same vertex.
+        nodes = [[0, 0, 0], [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1],
+                 [-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1]]
+        triangles = []
+        for i in range(1, 5):
+            j = i % 4 + 1
+            triangles.extend(([0, i, j], [0, j + 4, i + 4],
+                              [i, i + 4, j + 4], [i, j + 4, j]))
+        with self.assertRaisesRegex(ValueError, "non-manifold cavity vertex"):
+            cavity_topology(nodes, triangles)
+
+    def test_rejects_disjoint_closed_shells(self):
+        nodes = [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]]
+        faces = [[0, 2, 1], [0, 1, 3], [1, 2, 3], [2, 0, 3]]
+        nodes += [[x + 3, y, z] for x, y, z in nodes]
+        faces += [[i + 4 for i in face] for face in faces]
+        with self.assertRaisesRegex(ValueError, "disconnected cavity surface"):
+            cavity_topology(nodes, faces)
+
 @unittest.skipUnless(HAS,"build123d/gmsh not installed")
 class SoftRobotTests(unittest.TestCase):
     def test_scene_generation(self):

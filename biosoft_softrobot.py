@@ -97,17 +97,17 @@ def mesh_hollow(step,outer_mm,cavity_mm,output,mesh_size_mm):
 
 def cavity_topology(nodes, triangles):
     """Validate a single oriented closed shell; preserve its input winding."""
-    from collections import Counter, defaultdict
+    from collections import defaultdict
     if not triangles:
         raise ValueError("empty cavity surface")
-    edges=Counter()
-    faces=set()
-    neighbors=defaultdict(set)
+    edge_faces = {}
+    faces = set()
+    vertex_links = defaultdict(dict)
     origin=nodes[triangles[0][0]] if all(type(i) is int and 0<=i<len(nodes) for i in triangles[0]) and triangles[0] else None
     if origin is None:
         raise ValueError("invalid cavity connectivity")
     terms=[]
-    for tri in triangles:
+    for face_index, tri in enumerate(triangles):
         if len(tri)!=3 or any(type(i) is not int or not 0<=i<len(nodes) for i in tri) or len(set(tri))!=3:
             raise ValueError("invalid cavity connectivity")
         key=tuple(sorted(tri))
@@ -124,20 +124,38 @@ def cavity_topology(nodes, triangles):
         if math.hypot(*cross(u,v))==0:
             raise ValueError("degenerate cavity triangle")
         terms.append(sum(x*y for x,y in zip(a,cross(b,c)))/6)
-        for i,j in zip(tri,tri[1:]+tri[:1]):
-            edges[i,j]+=1
-            neighbors[i].add(j)
-            neighbors[j].add(i)
-    if any(n!=1 or edges[j,i]!=1 for (i,j),n in edges.items()):
-        raise ValueError("cavity surface is not consistently closed")
-    seen=set()
-    pending=[next(iter(neighbors))]
+        for vertex, i, j in zip(tri, tri[1:] + tri[:1], tri[2:] + tri[:2]):
+            if (i, j) in edge_faces:
+                raise ValueError("cavity surface is not consistently closed")
+            edge_faces[i, j] = face_index
+            vertex_links[vertex][i] = j
+
+    face_neighbors = [[] for _ in triangles]
+    for (i, j), face_index in edge_faces.items():
+        neighbor = edge_faces.get((j, i))
+        if neighbor is None:
+            raise ValueError("cavity surface is not consistently closed")
+        face_neighbors[face_index].append(neighbor)
+
+    # Oriented edge pairing makes each vertex link a union of directed cycles.
+    # Following one cycle must visit every neighbor of that vertex.
+    for vertex, link in vertex_links.items():
+        current = next(iter(link))
+        seen = set()
+        while current not in seen:
+            seen.add(current)
+            current = link[current]
+        if len(seen) != len(link):
+            raise ValueError(f"non-manifold cavity vertex: {vertex}")
+
+    seen = {0}
+    pending = [0]
     while pending:
-        i=pending.pop()
-        if i not in seen:
-            seen.add(i)
-            pending.extend(neighbors[i]-seen)
-    if len(seen)!=len(neighbors):
+        for neighbor in face_neighbors[pending.pop()]:
+            if neighbor not in seen:
+                seen.add(neighbor)
+                pending.append(neighbor)
+    if len(seen) != len(triangles):
         raise ValueError("disconnected cavity surface")
     volume=math.fsum(terms)
     if not math.isfinite(volume) or volume==0:
