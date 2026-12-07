@@ -1,7 +1,8 @@
 """Soft-robot SOFA scene contract tests; requires build123d and gmsh."""
-import importlib.util,json,tempfile,unittest
+import importlib.util,json,runpy,tempfile,unittest
 from pathlib import Path
-from biosoft_softrobot import build_softrobot,hollow_box,_sorted_connectivity,cavity_topology
+from unittest.mock import patch
+from biosoft_softrobot import build_softrobot,hollow_box,_sorted_connectivity,cavity_topology,write_scene
 
 HAS=all(importlib.util.find_spec(x) is not None for x in ("build123d","gmsh"))
 
@@ -42,6 +43,49 @@ class CavityTopologyTests(unittest.TestCase):
         faces += [[i + 4 for i in face] for face in faces]
         with self.assertRaisesRegex(ValueError, "disconnected cavity surface"):
             cavity_topology(nodes, faces)
+
+class SofaRunnerContractTests(unittest.TestCase):
+    def test_generated_runner_and_engineering_pressure_contract(self):
+        mesh = {
+            "nodes_mm": [[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]],
+            "tetrahedra": [[0, 1, 2, 3]],
+            "cavity_triangles": [[0, 1, 2], [0, 3, 1], [1, 3, 2], [2, 3, 0]],
+            "fixed_nodes": [0, 1, 2],
+            "volume_mm3": 1 / 6,
+            "cad_volume_mm3": 1 / 6,
+            "minSICN": 1,
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            report = write_scene(mesh, out, pressure_kpa=20, dt_s=0.001)
+            scene = json.loads((out / "scene.json").read_text(encoding="utf-8"))
+            self.assertEqual(scene["cavity"]["pressure_kpa"], 20)
+            self.assertEqual(scene["cavity"]["orientation"], "inward")
+            self.assertEqual(scene["cavity"]["triangles"], mesh["cavity_triangles"])
+            self.assertFalse(report["sofa_runtime_verified"])
+            path = out / "run_sofa.py"
+            runner = path.read_text(encoding="utf-8")
+            compile(runner, str(path), "exec")
+            self.assertIn("BlockGaussSeidelConstraintSolver", runner)
+            self.assertIn("LinearSolverConstraintCorrection", runner)
+            self.assertIn("value=[raw_command]", runner)
+            self.assertNotIn('pressure=S["cavity"]["pressure_kpa"]', runner)
+
+            main = runpy.run_path(str(path))["main"]
+            results = out / "results"
+            results.mkdir()
+            final = results / "final_positions.json"
+            final.write_text("stale", encoding="utf-8")
+            def failed_solve(evidence):
+                evidence["steps"].append({"step": 1, "inverted_or_collapsed_tetrahedra": 1})
+                raise RuntimeError("negative Jacobian")
+            with patch.dict(main.__globals__, solve=failed_solve):
+                with self.assertRaisesRegex(RuntimeError, "negative Jacobian"):
+                    main()
+            self.assertFalse(final.exists())
+            evidence = json.loads((results / "sofa_run.json").read_text(encoding="utf-8"))
+            self.assertEqual(evidence["status"], "FAILED")
+            self.assertEqual(evidence["steps"][0]["inverted_or_collapsed_tetrahedra"], 1)
 
 @unittest.skipUnless(HAS,"build123d/gmsh not installed")
 class SoftRobotTests(unittest.TestCase):

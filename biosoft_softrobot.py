@@ -9,7 +9,9 @@ from pathlib import Path
 PLUGINS=("Sofa.Component.AnimationLoop","Sofa.Component.ODESolver.Backward",
          "Sofa.Component.LinearSolver.Direct","Sofa.Component.StateContainer",
          "Sofa.Component.Topology.Container.Constant","Sofa.Component.SolidMechanics.FEM.Elastic",
-         "Sofa.Component.Mass","Sofa.Component.Constraint.Projective","SoftRobots")
+         "Sofa.Component.Mass","Sofa.Component.Constraint.Projective",
+         "Sofa.Component.Constraint.Lagrangian.Solver",
+         "Sofa.Component.Constraint.Lagrangian.Correction","SoftRobots")
 
 def _vec3(value,label,lo=.01,hi=10000):
     if not isinstance(value,(list,tuple)) or len(value)!=3:raise ValueError(label+" requires three values")
@@ -180,40 +182,170 @@ def write_scene(mesh,output,pressure_kpa=20,young_kpa=18.34,poisson=.45,density_
            "scope":"scene generation only; not a solver result, pressure rating or manufacturing release"}
     (Path(output)/"scene.json").write_text(json.dumps(scene,indent=2),encoding="utf-8")
     runner=Path(output)/"run_sofa.py"
-    runner.write_text('''"""Generated SofaPython3 scene. Requires SOFA + SofaPython3 + SoftRobots."""
+    runner.write_text('''"""Generated SofaPython3 scene for the stock SOFA 26.06.00 release."""
+import hashlib
 import json
+import math
 from pathlib import Path
-import Sofa
-import Sofa.Core
-import Sofa.Simulation
-import SofaRuntime
 
-HERE=Path(__file__).resolve().parent
-S=json.loads((HERE/"scene.json").read_text(encoding="utf-8"))
-for p in %r:SofaRuntime.importPlugin(p)
+HERE = Path(__file__).resolve().parent
+PLUGINS = %r
+
+
+def write_json(path, value):
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(value, indent=2, allow_nan=False), encoding="utf-8")
+    temporary.replace(path)
+
+
+def determinants(nodes, tetrahedra):
+    import numpy as np
+    points = nodes[tetrahedra]
+    return np.linalg.det(points[:, 1:] - points[:, :1])
+
+
+def cavity_volume(nodes, triangles):
+    import numpy as np
+    points = nodes[triangles] - nodes[triangles[0, 0]]
+    return float(np.einsum("ij,ij->i", points[:, 0],
+                          np.cross(points[:, 1], points[:, 2])).sum() / 6)
+
+
+def solve(evidence):
+    import numpy as np
+    import Sofa
+    import Sofa.Core
+    import Sofa.Simulation
+    import SofaRuntime
+
+    scene_bytes = (HERE / "scene.json").read_bytes()
+    evidence["scene_sha256"] = hashlib.sha256(scene_bytes).hexdigest()
+    S = json.loads(scene_bytes)
+    version = Sofa.GetVersion()
+    evidence["sofa_version"] = version
+    if version not in ("v26.06", "v26.06.00"):
+        raise RuntimeError("Pressure calibration requires the stock SOFA 26.06.00 release")
+    for plugin in PLUGINS:
+        if not SofaRuntime.importPlugin(plugin):
+            raise RuntimeError("Required SOFA plugin unavailable: " + plugin)
+
+    solver = S["solver"]
+    dt = solver["dt_s"]
+    pressure_kpa = S["cavity"]["pressure_kpa"]
+    # Legacy Euler integration applies the SoftRobots multiplier as an impulse.
+    raw_command = pressure_kpa * dt
+    steps = int(round(solver["duration_s"] / dt))
+    evidence.update(dt_s=dt, pressure_kpa=pressure_kpa, raw_command=raw_command,
+                    pressure_mapping="legacy_26.06_pressure_kpa_times_dt_s",
+                    requested_duration_s=solver["duration_s"], planned_steps=steps)
+    if steps < 1 or not math.isclose(steps * dt, solver["duration_s"],
+                                       rel_tol=1e-10, abs_tol=1e-12):
+        raise ValueError("Duration must be a positive integer multiple of the time step")
+
+    reference = np.asarray(S["body"]["nodes_mm"], dtype=float)
+    tetrahedra = np.asarray(S["body"]["tetrahedra"], dtype=int)
+    triangles = np.asarray(S["cavity"]["triangles"], dtype=int)
+    # Preserve the saved winding and give the pressure constraint outward faces.
+    if S["cavity"]["orientation"] == "inward":
+        triangles = triangles[:, ::-1]
+    evidence["input_cavity_orientation"] = S["cavity"]["orientation"]
+    reference_det = determinants(reference, tetrahedra)
+    if not np.isfinite(reference_det).all() or np.any(reference_det == 0):
+        raise ValueError("Invalid reference tetrahedra")
+    volume = cavity_volume(reference, triangles)
+    if not math.isfinite(volume) or volume <= 0:
+        raise ValueError("Invalid reference cavity volume")
+    evidence["initial_cavity_volume_mm3"] = volume
+
+    root = Sofa.Core.Node("root")
+    root.dt.value = dt
+    root.gravity.value = solver["gravity_mm_s2"]
+    root.addObject("FreeMotionAnimationLoop")
+    root.addObject("BlockGaussSeidelConstraintSolver", maxIterations=100, tolerance=1e-12)
+    body = root.addChild("body")
+    body.addObject("EulerImplicitSolver", rayleighStiffness=solver["rayleigh_stiffness"],
+                   rayleighMass=solver["rayleigh_mass"])
+    body.addObject("SparseLDLSolver", name="linear", template="CompressedRowSparseMatrixMat3x3")
+    dofs = body.addObject("MechanicalObject", name="dofs", template="Vec3d",
+                          position=S["body"]["nodes_mm"])
+    body.addObject("MeshTopology", name="topology", tetrahedra=S["body"]["tetrahedra"],
+                   triangles=triangles.tolist())
+    body.addObject("TetrahedronFEMForceField", name="FEM", method="large",
+                   youngModulus=S["material"]["young_kpa"], poissonRatio=S["material"]["poisson"])
+    body.addObject("UniformMass", name="mass", totalMass=S["material"]["total_mass_kg"])
+    body.addObject("PartialFixedProjectiveConstraint", name="fix",
+                   indices=S["fixation"]["nodes"], fixedDirections="1 1 1")
+    body.addObject("LinearSolverConstraintCorrection", linearSolver="@linear")
+    cavity = body.addObject("SurfacePressureConstraint", name="cavity",
+                            triangles=triangles.tolist(), value=[raw_command], valueType="pressure")
+
+    Sofa.Simulation.init(root)
+    try:
+        for index in range(1, steps + 1):
+            step = {"step": index, "expected_time_s": index * dt}
+            evidence["steps"].append(step)
+            Sofa.Simulation.animate(root, dt)
+            time = float(root.time.value)
+            if not math.isclose(time, index * dt, rel_tol=1e-9, abs_tol=1e-12):
+                raise RuntimeError("Unexpected solver time at step {}".format(index))
+            step["time_s"] = time
+            current = np.asarray(dofs.position.value, dtype=float)
+            if current.shape != reference.shape or not np.isfinite(current).all():
+                raise RuntimeError("Invalid node positions at step {}".format(index))
+            if not np.isfinite(np.asarray(dofs.velocity.value)).all():
+                raise RuntimeError("Non-finite node velocities at step {}".format(index))
+            displacement = float(np.linalg.norm(current - reference, axis=1).max())
+            if not math.isfinite(displacement):
+                raise RuntimeError("Non-finite displacement at step {}".format(index))
+            step["max_displacement_mm"] = displacement
+            with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+                jacobians = determinants(current, tetrahedra) / reference_det
+            if not np.isfinite(jacobians).all():
+                raise RuntimeError("Non-finite tetrahedron Jacobians at step {}".format(index))
+            step["minimum_relative_jacobian"] = float(jacobians.min())
+            step["inverted_or_collapsed_tetrahedra"] = int(np.count_nonzero(jacobians <= 0))
+            if step["inverted_or_collapsed_tetrahedra"]:
+                raise RuntimeError("Inverted or collapsed tetrahedra at step {}".format(index))
+            volume = cavity_volume(current, triangles)
+            if not math.isfinite(volume):
+                raise RuntimeError("Non-finite cavity volume at step {}".format(index))
+            step["cavity_volume_mm3"] = volume
+            if volume <= 0:
+                raise RuntimeError("Non-positive cavity volume at step {}".format(index))
+            raw_readback = float(cavity.pressure.value)
+            physical_readback = raw_readback / dt
+            if not math.isfinite(physical_readback):
+                raise RuntimeError("Non-finite pressure readback at step {}".format(index))
+            step["raw_readback"] = raw_readback
+            step["pressure_readback_kpa"] = physical_readback
+            if not math.isclose(physical_readback, pressure_kpa, rel_tol=1e-6, abs_tol=1e-9):
+                raise RuntimeError("Pressure readback mismatch at step {}".format(index))
+        return current.tolist()
+    finally:
+        Sofa.Simulation.unload(root)
+
 
 def main():
-    root=Sofa.Core.Node("root")
-    root.dt.value=S["solver"]["dt_s"]
-    root.gravity.value=S["solver"]["gravity_mm_s2"]
-    root.addObject("FreeMotionAnimationLoop")
-    root.addObject("EulerImplicitSolver",rayleighStiffness=S["solver"]["rayleigh_stiffness"],rayleighMass=S["solver"]["rayleigh_mass"])
-    root.addObject("SparseLDLSolver",template="CompressedRowSparseMatrixd")
-    body=root.addChild("body")
-    body.addObject("MechanicalObject",name="dofs",template="Vec3",position=S["body"]["nodes_mm"])
-    body.addObject("MeshTopology",name="topology",tetrahedra=S["body"]["tetrahedra"],triangles=S["cavity"]["triangles"])
-    body.addObject("TetrahedronFEMForceField",name="FEM",method="large",youngModulus=S["material"]["young_kpa"],poissonRatio=S["material"]["poisson"])
-    body.addObject("DiagonalMass",name="mass",totalMass=S["material"]["total_mass_kg"])
-    body.addObject("PartialFixedProjectiveConstraint",name="fix",indices=S["fixation"]["nodes"],fixedDirections="1 1 1")
-    body.addObject("SurfacePressureConstraint",name="cavity",pressure=S["cavity"]["pressure_kpa"],valueType="pressure")
-    Sofa.Simulation.init(root)
-    steps=int(round(S["solver"]["duration_s"]/S["solver"]["dt_s"]))
-    for _ in range(steps):Sofa.Simulation.animate(root,S["solver"]["dt_s"])
-    out=HERE/"results";out.mkdir(exist_ok=True)
-    (out/"final_positions.json").write_text(json.dumps(body.dofs.position.value.tolist()),encoding="utf-8")
-    Sofa.Simulation.unload(root)
+    out = HERE / "results"
+    out.mkdir(exist_ok=True)
+    final_positions = out / "final_positions.json"
+    report = out / "sofa_run.json"
+    evidence = {"schema": "biosoft.softrobot.sofa-run/1", "status": "RUNNING", "steps": [],
+                "scope": "Numerical run only; not a stability or engineering acceptance"}
+    write_json(report, evidence)
+    final_positions.unlink(missing_ok=True)
+    try:
+        write_json(final_positions, solve(evidence))
+    except Exception as error:
+        evidence.update(status="FAILED", error=str(error))
+        write_json(report, evidence)
+        raise
+    evidence["status"] = "COMPLETED"
+    write_json(report, evidence)
 
-main()
+
+if __name__ == "__main__":
+    main()
 ''' % (PLUGINS,),encoding="utf-8")
     report={"schema":"biosoft.softrobot.report/1","status":"SCENE_GENERATED","sofa_runtime_verified":False,
             "nodes":len(mesh["nodes_mm"]),"tetrahedra":len(mesh["tetrahedra"]),
