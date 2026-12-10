@@ -562,19 +562,23 @@ class Workbench:
             messagebox.showerror("商品参数核对","未知材料牌号",parent=self.root);return
         url=simpledialog.askstring("商品参数核对","商品链接 (https://...)",parent=self.root)
         if url is None:return
-        ref=grades[grade]
+        # Reference grade is not evidence of what is on the listing.
         fields={}
-        for key,title,default in (("shore_scale","硬度标尺 A/00/000",ref["shore_scale"]),
-                                  ("shore","硬度值",str(ref["shore"])),
-                                  ("density","密度 g/cm³（可留空）",str(ref["density_g_cm3"])),
-                                  ("price","价格 CNY（可留空）",""),
-                                  ("pack","包装质量 g（可留空）","")):
-            value=simpledialog.askstring("商品参数核对",title,initialvalue=default,parent=self.root)
+        for key,title in (("manufacturer","商品标注的制造商（没有就留空）"),
+                          ("product_grade","商品标注的完整型号（保留后缀，没有就留空）"),
+                          ("shore_scale","商品标注的硬度标尺 A/00/000（没有就留空）"),
+                          ("shore","商品标注的硬度值（没有就留空）"),
+                          ("density","商品标注的密度 g/cm³（没有就留空）"),
+                          ("price","价格 CNY（可留空）"),
+                          ("pack","包装质量 g（可留空）")):
+            value=simpledialog.askstring("商品参数核对",title,initialvalue="",parent=self.root)
             if value is None:return
             fields[key]=value.strip()
         try:
-            listing={"url":url.strip(),"shore_scale":fields["shore_scale"],"shore":self._cad_floats(fields["shore"],1)[0]}
-            for key,name in (("density","density_g_cm3"),("price","price_cny"),("pack","pack_mass_g")):
+            listing={"url":url.strip(),**{key:fields[key] or None for key in
+                                         ("manufacturer","product_grade","shore_scale")}}
+            for key,name in (("shore","shore"),("density","density_g_cm3"),
+                             ("price","price_cny"),("pack","pack_mass_g")):
                 if fields[key]:listing[name]=self._cad_floats(fields[key],1)[0]
             from biosoft_procurement import verify_product
             self.show_procurement(verify_product(grade,listing))
