@@ -2,6 +2,7 @@
 import argparse,json,subprocess,sys
 from pathlib import Path
 import tkinter as tk
+from tkinter import simpledialog
 from cad_workbench import Workbench,VIEWS
 
 def main():
@@ -26,6 +27,58 @@ def main():
         root.update_idletasks();root.update()
         if a.capture_x11:
             subprocess.run(["import","-window","root",str(out/name)],check=True,timeout=30)
+    def procurement_via_menu(app, observed, expected):
+        """Drive the live modal dialogs and read the text of the actual result window."""
+        fields=[("材料牌号","ds20"),("商品链接","https://example.com/observed")]
+        fields += list(zip(("制造商","完整型号","硬度标尺","硬度值","密度"),observed))
+        fields += [("价格",None),("包装质量",None)]
+        pending=list(fields)
+        seen=[]
+        errors=[]
+        initial_windows=set(root.winfo_children())
+
+        def fill_dialog():
+            dialog=root.grab_current()
+            if not isinstance(dialog,simpledialog._QueryString):
+                callback[0]=root.after(10,fill_dialog)
+                return
+            if not pending:
+                errors.append("unexpected extra dialog")
+                dialog.cancel()
+                return
+            key,value=pending.pop(0)
+            labels=[label.cget("text") for frame in dialog.winfo_children()
+                    for label in frame.winfo_children() if isinstance(label,tk.Label)]
+            if not any(key in label for label in labels):
+                errors.append(f"expected {key}; got {labels}")
+                dialog.cancel()
+                return
+            seen.append((key,dialog.entry.get()))
+            if value is not None:
+                dialog.entry.delete(0,"end")
+                dialog.entry.insert(0,value)
+            callback[0]=root.after(10,fill_dialog)
+            dialog.ok()
+
+        callback=[root.after(10,fill_dialog)]
+        try:
+            menu=app.menu_items["材料"]
+            menu.invoke(menu_index(menu,"商品参数核对"))
+        finally:
+            root.after_cancel(callback[0])
+        root.update()
+        check("procurement used all live prompts: "+expected,not pending and not errors)
+        check("listing prompts had no reference defaults: "+expected,
+              all(value=="" for _,value in seen[1:]))
+        result_window=next(w for w in root.winfo_children()
+                           if w not in initial_windows and isinstance(w,tk.Toplevel))
+        result_text=next(w for w in result_window.winfo_children() if isinstance(w,tk.Text))
+        result=json.loads(result_text.get("1.0","end"))
+        check("live result status: "+expected,result["status"]==expected)
+        check("live result does not approve procurement: "+expected,not result["procurement_verified"])
+        result_window.destroy()
+        return result
+
     try:
         app=Workbench(root);root.update()
         check("initial calculation",not app.scene.stale)
@@ -93,6 +146,13 @@ def main():
         check("material recipe lab opens",lab.winfo_ismapped())
         capture("recipe-lab.png")
         lab.destroy()
+        result=procurement_via_menu(app,[None]*5,"MISMATCH_HOLD")
+        check("URL-only observations remain null",all(c["observed"] is None for c in result["checks"]))
+        result=procurement_via_menu(app,["Smooth-On","Dragon Skin 20 NV","A","20","1.09"],"MISMATCH_HOLD")
+        check("variant mismatch isolated from matching physical specs",
+              {c["field"] for c in result["checks"] if not c["pass"]}=={"product_grade"})
+        result=procurement_via_menu(app,["Smooth-On","Dragon Skin 20","A","20","1.08"],"MATCH_REVIEW_REQUIRED")
+        check("matching declared fields remain review only",all(c["pass"] for c in result["checks"]))
         check("no logged errors","ERROR:" not in app.log.get("1.0","end"))
         (out/"smoke.json").write_text(json.dumps({"status":"PASS","checks":checks,"scope":"Tk Linux GUI smoke; not Windows P52 release acceptance"},indent=2),encoding="utf-8")
         print(json.dumps(checks,ensure_ascii=False))
