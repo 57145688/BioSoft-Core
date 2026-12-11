@@ -8,6 +8,7 @@ on:
       - 'Launch_BioSoft_Workbench.cmd'
       - 'tools/build_source_preview.py'
       - 'tools/verify_windows_preview.ps1'
+      - 'tests/test_external_solver_regression.py'
 permissions:
   contents: read
 jobs:
