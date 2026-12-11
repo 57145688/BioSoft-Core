@@ -51,7 +51,8 @@ try {
         }
     }
     $smokeRoot = Join-Path $EvidenceDirectory 'tk-smoke'
-    & $python tools/workbench_smoke.py --output $smokeRoot
+    # One of the live menu check labels is Chinese; CI stdout is redirected.
+    & $python -X utf8 tools/workbench_smoke.py --output $smokeRoot
     if ($LASTEXITCODE -ne 0) { throw 'CAD workbench callback smoke failed' }
     $smoke = Get-Content (Join-Path $smokeRoot 'smoke.json') -Raw | ConvertFrom-Json
     foreach ($required in @('four mapped viewports','tree selection shared','undo deletes line')) {
