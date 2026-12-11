@@ -5,28 +5,70 @@ on:
     paths:
       - '.github/workflows/release-candidate.yml'
       - 'docs/RC_RELEASE_NOTES.md'
+      - 'Launch_BioSoft_Workbench.cmd'
+      - 'tools/build_source_preview.py'
+      - 'tools/verify_windows_preview.ps1'
+      - 'tests/test_external_solver_regression.py'
 permissions:
   contents: read
 jobs:
-  windows-source-setup:
-    runs-on: windows-latest
-    timeout-minutes: 15
+  candidate-zip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - run: python tools/build_source_preview.py --output dist/BioSoft-1.0-rc-source.zip
+      - run: python -m zipfile -t dist/BioSoft-1.0-rc-source.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: biosoft-source-preview-unverified
+          path: dist/
+          retention-days: 3
+  windows-source-setup:
+    needs: candidate-zip
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: biosoft-source-preview-unverified
+          path: candidate
       - shell: pwsh
         run: |
-          python -m venv .venv
-          if ($LASTEXITCODE -ne 0) { throw 'venv failed' }
-          & ./Setup_BioSoft.ps1 -InstallShortcut
-          $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'BioSoft/BioSoft Design Studio.lnk'
-          if (!(Test-Path -LiteralPath $link)) { throw 'shortcut missing' }
-          & ./.venv/Scripts/python.exe tools/gui_smoke.py
-          if ($LASTEXITCODE -ne 0) { throw 'GUI failed' }
-          & ./Uninstall_BioSoft_Shortcut.ps1
-          if (Test-Path -LiteralPath $link) { throw 'shortcut uninstall failed' }
+          $archive = Get-Item 'candidate/BioSoft-1.0-rc-source.zip'
+          $sha = ((Get-Content "$($archive.FullName).sha256" -Raw).Trim() -split '\s+')[0]
+          if ((Get-FileHash $archive.FullName -Algorithm SHA256).Hash -ne $sha) {
+              throw 'Candidate ZIP digest mismatch'
+          }
+          $dest = Join-Path $env:RUNNER_TEMP 'BioSoft Clean Source Preview'
+          if (Test-Path -LiteralPath $dest) { throw 'Extraction directory is not fresh' }
+          python -m zipfile -e $archive.FullName $dest
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate ZIP extraction failed' }
+          $root = Join-Path $dest 'BioSoft-Source'
+          $manifest = Get-Content (Join-Path $root 'SOURCE_MANIFEST.json') -Raw | ConvertFrom-Json
+          if ($manifest.commit -ne $env:GITHUB_SHA) { throw 'Candidate commit mismatch' }
+          foreach ($f in $manifest.files.PSObject.Properties) {
+              $path = Join-Path $root $f.Name
+              if (!(Test-Path -LiteralPath $path -PathType Leaf) -or
+                  (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $f.Value) {
+                  throw "Manifest mismatch: $($f.Name)"
+              }
+          }
+          $evidence = Join-Path $env:RUNNER_TEMP 'biosoft-preview-evidence'
+          & (Join-Path $root 'tools/verify_windows_preview.ps1') -EvidenceDirectory $evidence
+          $sha | Set-Content -Encoding ascii (Join-Path $evidence 'tested-archive.sha256')
+      - uses: actions/upload-artifact@v4
+        with:
+          name: biosoft-windows-preview-evidence
+          path: ${{ runner.temp }}/biosoft-preview-evidence/
+          if-no-files-found: error
+          retention-days: 7
   core-cad:
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -69,16 +111,22 @@ jobs:
       - run: python -m pip install -r requirements-mcp.txt
       - run: python tools/mcp_smoke.py
   package:
-    needs: [windows-source-setup, core-cad, browser, mcp]
+    needs: [windows-source-setup, core-cad, browser, mcp, candidate-zip]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/download-artifact@v4
         with:
-          python-version: '3.12'
-      - run: python tools/build_source_preview.py --output dist/BioSoft-1.0-rc-source.zip
-      - run: python -m zipfile -t dist/BioSoft-1.0-rc-source.zip
+          name: biosoft-source-preview-unverified
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: biosoft-windows-preview-evidence
+          path: windows-evidence
+      - run: |
+          cd dist
+          sha256sum -c BioSoft-1.0-rc-source.zip.sha256
+          test "$(cut -d' ' -f1 BioSoft-1.0-rc-source.zip.sha256)" = "$(tr -d '\r\n' < ../windows-evidence/tested-archive.sha256)"
       - uses: actions/upload-artifact@v4
         with:
           name: BioSoft-1.0-rc-source-verified

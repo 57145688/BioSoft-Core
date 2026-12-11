@@ -1,4 +1,4 @@
-import unittest,tempfile,json,sys
+import unittest,tempfile,json,os,sys
 from pathlib import Path
 from unittest.mock import patch
 from tools.external_solver_regression import locate_febio,sofa_env,run_case
@@ -14,7 +14,8 @@ class ExternalRunnerTests(unittest.TestCase):
             site.mkdir(parents=True)
             env=sofa_env(d)
             self.assertEqual(env["SOFA_ROOT"],str(Path(d).resolve()))
-            self.assertTrue(env["PYTHONPATH"].startswith(str(site)))
+            first_entry=env["PYTHONPATH"].split(os.pathsep,1)[0]
+            self.assertEqual(Path(first_entry).resolve(),site.resolve())
     def test_zero_exit_without_report_is_not_match(self):
         with tempfile.TemporaryDirectory() as d:
             r=run_case("sofa",[sys.executable,"-c","print('not a solver')"],None,Path(d),10)
