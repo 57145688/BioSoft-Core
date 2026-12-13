@@ -18,6 +18,7 @@ class NodeEditor(tk.Toplevel):
         self.on_saved=on_saved;self.path=source;self.doc=doc
         self.pos={n["id"]:(30+(i%3)*190,40+(i//3)*105) for i,n in enumerate(self.doc["nodes"])}
         self.selected=None;self.drag=None;self.changed=False
+        self._drafts={};self._shown_node=None;self._shown_parameters=""
         self.kind=tk.StringVar(value="outline");self.slot=tk.StringVar();self.source=tk.StringVar()
         bar=ttk.Frame(self,padding=8);bar.pack(fill="x")
         ttk.Combobox(bar,textvariable=self.kind,values=list(SLOTS),state="readonly",width=18).pack(side="left")
@@ -65,12 +66,40 @@ class NodeEditor(tk.Toplevel):
     def move(self,e):
         if self.drag and self.selected:
             a,b=self.drag;self.pos[self.selected]=(max(0,self.canvas.canvasx(e.x)-a),max(0,self.canvas.canvasy(e.y)-b));self.redraw()
+    def _capture_draft(self):
+        if self._shown_node is None:return
+        raw=self.params.get("1.0","end-1c")
+        if raw==self._shown_parameters:self._drafts.pop(self._shown_node,None)
+        else:self._drafts[self._shown_node]=raw
+
+    @staticmethod
+    def _parse_parameters(raw):
+        p=json.loads(raw)
+        if not isinstance(p,dict):raise ValueError("expected JSON object")
+        json.dumps(p,allow_nan=False)
+        return p
+
+    def _candidate(self):
+        """Validate a copy; failed Apply leaves both workbench and drafts intact."""
+        self._capture_draft()
+        candidate=copy.deepcopy(self.doc)
+        for n in candidate["nodes"]:
+            key=n["id"]
+            if key in self._drafts:
+                try:n["parameters"]=self._parse_parameters(self._drafts[key])
+                except (TypeError,ValueError) as e:raise ValueError(f"{key}: {e}") from e
+        validate_graph(candidate)
+        return candidate
+
     def refresh(self):
+        self._capture_draft()
         n=self.node();self.info.set(n["id"]+"  /  "+n["op"] if n else "选择节点")
         self.params.delete("1.0","end");self.slot.set("");self.source.set("")
         slots=list(SLOTS[n["op"]]) if n else []
         self.slot_box.configure(values=slots)
-        if n:self.params.insert("1.0",json.dumps(n.get("parameters",{}),indent=2,ensure_ascii=False))
+        self._shown_node=n["id"] if n else None
+        self._shown_parameters=json.dumps(n.get("parameters",{}),indent=2,ensure_ascii=False) if n else ""
+        self.params.insert("1.0",self._drafts.get(self._shown_node,self._shown_parameters))
         if slots:self.slot.set(slots[0])
         self.sources();self.redraw()
     def sources(self):
@@ -84,14 +113,18 @@ class NodeEditor(tk.Toplevel):
         if not self.selected:return
         k=self.selected;self.doc["nodes"]=[n for n in self.doc["nodes"] if n["id"]!=k]
         for n in self.doc["nodes"]:n["inputs"]={a:b for a,b in n.get("inputs",{}).items() if b!=k}
+        self._drafts.pop(k,None)
+        if self._shown_node==k:self._shown_node=None
         self.pos.pop(k,None);self.selected=None;self.changed=True;self.refresh()
     def apply_params(self):
         n=self.node()
         if not n:return
         try:
-            p=json.loads(self.params.get("1.0","end"))
-            if not isinstance(p,dict):raise ValueError("expected JSON object")
-            json.dumps(p,allow_nan=False);n["parameters"]=p;self.changed=True
+            raw=self.params.get("1.0","end-1c")
+            n["parameters"]=self._parse_parameters(raw)
+            self._shown_parameters=raw
+            self._drafts.pop(n["id"],None)
+            self.changed=True
         except Exception as e:messagebox.showerror("参数错误",str(e),parent=self)
     def link(self):
         try:connect(self.doc,self.selected,self.slot.get(),self.source.get());self.changed=True;self.refresh()
@@ -100,19 +133,19 @@ class NodeEditor(tk.Toplevel):
         n=self.node()
         if n:n.get("inputs",{}).pop(self.slot.get(),None);self.changed=True;self.refresh()
     def check(self):
-        try:validate_graph(self.doc);messagebox.showinfo("结构校核","通过。参数的物理有效性仍需实际求解检查。",parent=self)
+        try:self._candidate();messagebox.showinfo("结构校核","通过。参数的物理有效性仍需实际求解检查。",parent=self)
         except Exception as e:messagebox.showerror("结构校核",str(e),parent=self)
     def save(self):
         try:
-            validate_graph(self.doc)
+            candidate=self._candidate()
             if self.on_applied is not None:
-                self.on_applied(copy.deepcopy(self.doc));self.changed=False;self.destroy();return
+                self.on_applied(candidate);self.changed=False;self.destroy();return
             p=filedialog.asksaveasfilename(parent=self,defaultextension=".json",filetypes=[("Design graph","*.json")])
             if not p:return
             target=Path(p);temp=None
             try:
                 with tempfile.NamedTemporaryFile(mode="w",encoding="utf-8",dir=target.parent,delete=False) as f:
-                    temp=Path(f.name);json.dump(self.doc,f,ensure_ascii=False,indent=2,allow_nan=False)
+                    temp=Path(f.name);json.dump(candidate,f,ensure_ascii=False,indent=2,allow_nan=False)
                     f.flush();os.fsync(f.fileno())
                 os.replace(temp,target)
             finally:
@@ -120,4 +153,6 @@ class NodeEditor(tk.Toplevel):
             self.path=Path(p);self.changed=False;self.on_saved(str(self.path));self.destroy()
         except Exception as e:messagebox.showerror("保存失败",str(e),parent=self)
     def close(self):
-        if not self.changed or messagebox.askyesno("关闭","放弃未保存的节点修改？",parent=self):self.destroy()
+        self._capture_draft()
+        if (not self.changed and not self._drafts) or messagebox.askyesno("关闭","放弃未保存的节点修改？",parent=self):
+            self.destroy()

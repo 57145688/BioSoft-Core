@@ -3,6 +3,8 @@ on:
   push:
     paths:
       - 'tools/workbench_smoke.py'
+      - 'tools/node_editor.py'
+      - 'tools/node_draft_smoke.py'
       - 'tools/cad_workbench.py'
       - 'biosoft_graph_document.py'
       - 'biosoft_display_mesh.py'
@@ -20,6 +22,8 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y python3-tk xvfb xauth imagemagick fonts-noto-cjk
       - name: Run actual desktop callbacks and capture display
         run: xvfb-run -a -s "-screen 0 1440x960x24" /usr/bin/python3 tools/workbench_smoke.py --output gui-evidence --capture-x11
+      - name: Verify pending node drafts and stale Apply
+        run: xvfb-run -a -s "-screen 0 1440x960x24" /usr/bin/python3 tools/node_draft_smoke.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
