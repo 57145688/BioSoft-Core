@@ -152,7 +152,10 @@ class NodeEditor(tk.Toplevel):
                 if temp is not None and temp.exists():temp.unlink()
             self.path=Path(p);self.changed=False;self.on_saved(str(self.path));self.destroy()
         except Exception as e:messagebox.showerror("保存失败",str(e),parent=self)
-    def close(self):
+    def can_close(self):
+        """Check permission to discard without deleting a buffer or closing a window."""
         self._capture_draft()
-        if (not self.changed and not self._drafts) or messagebox.askyesno("关闭","放弃未保存的节点修改？",parent=self):
-            self.destroy()
+        return (not self.changed and not self._drafts) or messagebox.askyesno("关闭","放弃未保存的节点修改？",parent=self)
+
+    def close(self):
+        if self.can_close():self.destroy()
