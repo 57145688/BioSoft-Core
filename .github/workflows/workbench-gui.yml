@@ -3,6 +3,9 @@ on:
   push:
     paths:
       - 'tools/workbench_smoke.py'
+      - 'tools/node_editor.py'
+      - 'tools/node_draft_smoke.py'
+      - 'tools/workbench_close_smoke.py'
       - 'tools/cad_workbench.py'
       - 'biosoft_graph_document.py'
       - 'biosoft_display_mesh.py'
@@ -20,6 +23,10 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y python3-tk xvfb xauth imagemagick fonts-noto-cjk
       - name: Run actual desktop callbacks and capture display
         run: xvfb-run -a -s "-screen 0 1440x960x24" /usr/bin/python3 tools/workbench_smoke.py --output gui-evidence --capture-x11
+      - name: Verify pending node drafts and stale Apply
+        run: xvfb-run -a -s "-screen 0 1440x960x24" /usr/bin/python3 tools/node_draft_smoke.py
+      - name: Verify main-window close and multi-editor veto
+        run: xvfb-run -a -s "-screen 0 1440x960x24" /usr/bin/python3 tools/workbench_close_smoke.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -27,3 +34,16 @@ jobs:
           path: gui-evidence/
           if-no-files-found: warn
           retention-days: 7
+  windows-node-close:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check actual Tk shutdown and draft protection
+        run: |
+          python tools/workbench_close_smoke.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/node_draft_smoke.py

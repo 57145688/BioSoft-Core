@@ -964,7 +964,12 @@ class Workbench:
     def confirm(self):
         return self.scene.snapshot()==self.saved or messagebox.askyesno("Unsaved scene","Discard unsaved scene changes?")
     def close(self):
-        if self.confirm():self.root.destroy()
+        if not self.confirm():return
+        # Preflight every open node editor before destroying any child or the root.
+        for editor in self.root.winfo_children():
+            if isinstance(editor,NodeEditor) and editor.winfo_exists() and not editor.can_close():
+                return
+        self.root.destroy()
     def open(self):
         if not self.confirm():return
         path=filedialog.askopenfilename(filetypes=[("Scene or graph JSON","*.json")])
