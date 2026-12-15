@@ -24,6 +24,7 @@ class NodeEditor(tk.Toplevel):
         ttk.Combobox(bar,textvariable=self.kind,values=list(SLOTS),state="readonly",width=18).pack(side="left")
         for label,cmd in [("添加节点",self.add),("删除节点",self.delete),("校核",self.check),("应用到工作台" if on_applied else "另存并应用",self.save)]:
             ttk.Button(bar,text=label,command=cmd).pack(side="left",padx=4)
+        self.toolbar=bar
         pane=ttk.Panedwindow(self,orient="horizontal");pane.pack(fill="both",expand=True)
         frame=ttk.Frame(pane);panel=ttk.Frame(pane,padding=12);pane.add(frame,weight=4);pane.add(panel,weight=2)
         self.canvas=tk.Canvas(frame,bg="#182838",highlightthickness=0,scrollregion=(0,0,2200,1800))
@@ -44,7 +45,48 @@ class NodeEditor(tk.Toplevel):
         ttk.Button(panel,text="连接 / 替换",command=self.link).pack(fill="x",pady=4)
         ttk.Button(panel,text="断开端口",command=self.unlink).pack(fill="x")
         self.canvas.bind("<ButtonPress-1>",self.press);self.canvas.bind("<B1-Motion>",self.move);self.canvas.bind("<ButtonRelease-1>",lambda e:setattr(self,"drag",None))
-        self.protocol("WM_DELETE_WINDOW",self.close);self.redraw()
+        self._close_cmd=self.register(self.close)
+        self._bind_window_close()
+        self.redraw()
+
+    def _bind_window_close(self):
+        # wm forget discards the native protocol list. Reuse one Tcl command.
+        self.tk.call("wm","protocol",self._w,"WM_DELETE_WINDOW",self._close_cmd)
+
+    def use_dock(self, slot, show, hide):
+        """Opt into the Workbench dock; standalone editors remain floating."""
+        self._dock_slot=slot
+        self._show_slot=show
+        self._hide_slot=hide
+        self._docked=False
+        self.dock_button=ttk.Button(self.toolbar,text="停靠",command=self.toggle_dock)
+        self.dock_button.pack(side="left",padx=4)
+        self.dock_close_button=ttk.Button(self.toolbar,text="关闭",command=self.close)
+
+    def toggle_dock(self):
+        scroll=(self.canvas.xview()[0],self.canvas.yview()[0])
+        if self._docked:
+            self.tk.call("pack","forget",self._w)
+            self.tk.call("wm","manage",self._w)
+            self.title("BioSoft | 节点设计器")
+            self.minsize(760,480)
+            self.geometry(self._float_geometry)
+            self._bind_window_close()
+            self.deiconify()
+            self._hide_slot(self)
+            self.dock_button.configure(text="停靠")
+            self.dock_close_button.pack_forget()
+            self._docked=False
+        elif self._show_slot(self):
+            self._float_geometry=self.geometry()
+            self.tk.call("wm","forget",self._w)
+            self.tk.call("pack",self._w,"-in",self._dock_slot._w,"-fill","both","-expand",1)
+            self.dock_button.configure(text="浮动")
+            self.dock_close_button.pack(side="left",padx=4)
+            self._docked=True
+        self.update_idletasks()
+        self.canvas.xview_moveto(scroll[0])
+        self.canvas.yview_moveto(scroll[1])
     def node(self):
         return next((n for n in self.doc["nodes"] if n["id"]==self.selected),None)
     def redraw(self):

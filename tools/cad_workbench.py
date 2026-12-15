@@ -26,6 +26,8 @@ class Workbench:
         self.history=[];self.history_index=0
         self.show_grid=tk.BooleanVar(value=True)
         self.field_mode=tk.StringVar(value="wire");self.cad_items=[]
+        self._node_editors={}
+        self._docked_editor=None
         self.install_menus()
         bar=ttk.Frame(root,padding=3);bar.pack(fill="x",padx=6,pady=5)
         for title,fn in (("打开",self.open),("另存",self.save),("计算",self.calculate),("撤销",lambda:self.command({"op":"undo"})),("重做",lambda:self.command({"op":"redo"})),("适配视图",self.fit),("节点编辑",self.open_nodes),("材料配方",self.open_recipes),("三层试样",self.load_laminate)):
@@ -44,7 +46,9 @@ class Workbench:
         self.entry.bind("<Up>",lambda e:self.recall(-1));self.entry.bind("<Down>",lambda e:self.recall(1))
         ttk.Button(row,text="执行",command=self.enter).pack(side="left")
         middle=ttk.Frame(root);middle.pack(fill="both",expand=True)
-        left=ttk.Frame(middle,padding=4);left.pack(side="left",fill="y")
+        self.node_dock_slot=ttk.Frame(middle,height=340)
+        self.node_dock_slot.pack_propagate(False)
+        left=ttk.Frame(middle,padding=4);self._dock_pack_anchor=left;left.pack(side="left",fill="y")
         ttk.Label(left,text="建模工具").pack(pady=4)
         for label,verb in (("直线","Line"),("折线","Polyline"),("移动","Move"),("旋转","Rotate"),("缩放","Scale")):
             ttk.Button(left,text=label,width=9,command=lambda v=verb:self.prompt_command(v)).pack(fill="x",pady=2)
@@ -494,7 +498,7 @@ class Workbench:
             {"id":"brep_offset_1","op":"brep_offset","inputs":{"shape":"brep_source_1"},"parameters":{"amount_mm":2}},
             {"id":"brep_boundary_1","op":"brep_boundary","inputs":{"shape":"brep_offset_1"},"parameters":{}},
             {"id":"brep_extrude_1","op":"brep_extrude","inputs":{"face":"brep_boundary_1"},"parameters":{"height_mm":10}}]}
-        NodeEditor(self.root,None,None,document=doc)
+        self._track_node_editor(NodeEditor(self.root,None,None,document=doc),None)
     def fabrication(self):
         path=filedialog.askopenfilename(title="选择轮廓 JSON",filetypes=[("JSON","*.json"),("All files","*.*")])
         if not path:return
@@ -723,7 +727,7 @@ class Workbench:
             candidate.apply({"op":"layer_add","name":"FE"})
             candidate.apply({"op":"assign_layer","id":"laminate","layer":"Geometry"})
             candidate.apply({"op":"assign_layer","id":"mesh","layer":"FE"})
-            self.scene=candidate;self.saved=candidate.snapshot();self.refresh();self.fit()
+            self._replace_scene(candidate)
         except Exception as e:self.message("ERROR: "+str(e))
     def restore_views(self):
         if self.maximized:self.maximize(self.maximized)
@@ -883,7 +887,37 @@ class Workbench:
             current.apply({"op":"replace_graph","graph":graph,"expected_graph":base},allowed_ops=OPS)
             self.message("Node graph applied. Calculate to update stale objects.")
             self.refresh()
-        NodeEditor(self.root,None,None,document=base,on_applied=apply_graph)
+        editor=NodeEditor(self.root,None,None,document=base,on_applied=apply_graph)
+        self._track_node_editor(editor,current)
+        editor.use_dock(self.node_dock_slot,self._show_node_dock,self._hide_node_dock)
+
+    def _show_node_dock(self, editor):
+        if self._docked_editor not in (None,editor):
+            self.message("节点停靠区已占用，请先将当前面板浮动。")
+            return False
+        self.node_dock_slot.pack(side="bottom",fill="x",before=self._dock_pack_anchor)
+        self._docked_editor=editor
+        return True
+
+    def _hide_node_dock(self, editor):
+        if self._docked_editor is editor:
+            self.node_dock_slot.pack_forget()
+            self._docked_editor=None
+
+    def _track_node_editor(self, editor, scene):
+        self._node_editors[editor]=scene
+        def released(event):
+            if event.widget is editor:
+                self._node_editors.pop(editor,None)
+                self._hide_node_dock(editor)
+        editor.bind("<Destroy>",released,add="+")
+
+    def _replace_scene(self, candidate):
+        editors=[ed for ed,scene in self._node_editors.items() if scene is self.scene]
+        if not all(ed.can_close() for ed in editors):return
+        for ed in editors:ed.destroy()
+        self.scene=candidate;self.saved=candidate.snapshot();self.refresh();self.fit()
+
     def maximize(self,name):
         self.maximized=None if self.maximized==name else name
         for i,(n,(f,c)) in enumerate(self.views.items()):
@@ -966,8 +1000,8 @@ class Workbench:
     def close(self):
         if not self.confirm():return
         # Preflight every open node editor before destroying any child or the root.
-        for editor in self.root.winfo_children():
-            if isinstance(editor,NodeEditor) and editor.winfo_exists() and not editor.can_close():
+        for editor in tuple(self._node_editors):
+            if not editor.can_close():
                 return
         self.root.destroy()
     def open(self):
@@ -980,7 +1014,7 @@ class Workbench:
             d=json.loads(p.read_text(encoding="utf-8"))
             candidate=Scene(document=d) if d.get("schema")=="biosoft.scene/1" else Scene(graph=d)
             candidate.calculate(OPS)
-            self.scene=candidate;self.saved=candidate.snapshot();self.refresh();self.fit()
+            self._replace_scene(candidate)
         except Exception as e:self.message("ERROR: "+str(e))
     def save(self):
         path=filedialog.asksaveasfilename(defaultextension=".json")

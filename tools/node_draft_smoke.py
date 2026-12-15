@@ -77,8 +77,9 @@ def main():
 
         ed=open_editor(); typed=draft(ed,95)
         previous_scene=app.scene
-        with patch.object(app,"confirm",return_value=True):
-            app.load_laminate()
+        # Inject a foreign scene directly to keep the stale-Apply backstop
+        # independently tested after UI scene switches gained draft preflight.
+        app.scene=type(previous_scene)(document=previous_scene.snapshot())
         assert app.scene is not previous_scene
         changed_scene=app.scene.snapshot()
         with patch("node_editor.messagebox.showerror") as error:

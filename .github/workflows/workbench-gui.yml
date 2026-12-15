@@ -6,6 +6,7 @@ on:
       - 'tools/node_editor.py'
       - 'tools/node_draft_smoke.py'
       - 'tools/workbench_close_smoke.py'
+      - 'tools/workbench_dock_smoke.py'
       - 'tools/cad_workbench.py'
       - 'biosoft_graph_document.py'
       - 'biosoft_display_mesh.py'
@@ -27,6 +28,8 @@ jobs:
         run: xvfb-run -a -s "-screen 0 1440x960x24" /usr/bin/python3 tools/node_draft_smoke.py
       - name: Verify main-window close and multi-editor veto
         run: xvfb-run -a -s "-screen 0 1440x960x24" /usr/bin/python3 tools/workbench_close_smoke.py
+      - name: Verify dock transitions and actual close callback
+        run: xvfb-run -a -s "-screen 0 1440x960x24" /usr/bin/python3 tools/workbench_dock_smoke.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -47,3 +50,5 @@ jobs:
           python tools/workbench_close_smoke.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tools/node_draft_smoke.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/workbench_dock_smoke.py
