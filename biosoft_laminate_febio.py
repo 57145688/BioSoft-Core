@@ -116,6 +116,8 @@ def review_laminate_log(problem,log_text,require_stress=False):
     stress=None
     if has_record(log_text,"biosoft_stress"):
         s=read_final_element_stress(log_text,len(p["mesh"]["elements"]))
+        if s["step"]!=result["step"] or not math.isclose(s["time"],result["time"],rel_tol=0,abs_tol=1e-8):
+            raise ValueError("displacement and stress have different final increments")
         stress={**s,"comparison":compare_element_stress(p,s["element_stress_pa"])}
     elif require_stress:
         raise ValueError("element stress record not found")
