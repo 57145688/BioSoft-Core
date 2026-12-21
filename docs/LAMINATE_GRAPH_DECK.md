@@ -13,4 +13,13 @@ The receipt hashes exact source bytes, selected graph node fingerprints, evaluat
 ## Separate axial-reaction input profile
 Add `--axial` to either command to produce or verify an additional prescribed-zero-z deck and receipt while retaining the exact fixed-profile pair. The axial profile is bounded to ±1,000 Pa and makes no claim about full-vector reactions. It derives the bottom IDs and signed nodal reference from the verified geometry; do not assume a nine-node or fixed-ID support for other graphs. The unchanged x/y clamps do not make their reactions part of this check.
 
-The research log comparator requires displacement, element stress and Rz to have the same terminal step and time. It uses only exact bottom support IDs and reverses raw Rz sign there for the validated FEBio 4.13 convention. Loaded top nodes also log Rz and must not be summed as support. This option does not run FEBio, accept arbitrary logs as native evidence, or provide attempt binding. A future runner must enforce executable identity and the exact sealed input/output pairing.
+The research log comparator requires displacement, element stress and Rz to have the same terminal step and time. It uses only exact bottom support IDs and reverses raw Rz sign there for the validated FEBio 4.13 convention. Loaded top nodes also log Rz and must not be summed as support. This option does not run FEBio, accept arbitrary logs as native evidence, or provide attempt binding. The separate native runner below enforces the checked executable and exact input/output pairing.
+
+## Attempt-bound native runner
+Once an operator has independently verified the installed FEBio 4.13 executable hash and exact build version, generate and run in separate new directories. PowerShell example from the repository root (set the three variables from checked local evidence first):
+
+```powershell
+python tools/laminate_deck_cli.py examples/laminate_febio_research.json --axial --output out-deck; if ($LASTEXITCODE -eq 0) { python tools/laminate_native_cli.py examples/laminate_febio_research.json --input out-deck --output out-attempt --febio "$febio" --sha256 "$verifiedSha256" --version "$verifiedVersion" }
+```
+
+The version-only invocation may return 1 while reporting the exact matching build; a solve must return 0. The runner checks the generated axial deck and input receipt before invocation and will not accept hand-edited XML. It runs one new attempt and publishes an accepted research receipt only after the exact input and executable hashes, output presence/prefix and joint final log checks pass. The XPLT check covers the identifier/root header, not the numerical state. This is a local trusted-process receipt, not an attestation of external binaries/libraries or production validation. An accepted receipt does not release software, experimental materials, or P52 acceptance without separate evidence.
