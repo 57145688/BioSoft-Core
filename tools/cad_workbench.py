@@ -11,6 +11,7 @@ from biosoft_construction import WORLD,to_world,command_from_text,nearest_snap
 from biosoft_laminate_field_view import exterior_field,field_color,face_depth
 from node_editor import NodeEditor
 from recipe_lab import RecipeLab
+from workbench_axial import AxialWorkbench
 import biosoft_cad_toolkit as cad
 
 OPS={"tet_box","linear_material","tet_traction","tet_visual","outline","skeleton","body","mold","material_fit","implicit","implicit_mesh","polyline","silicone_recipe","composite_recipe","recipe_fit","laminate_regions","laminate_recipe","laminate_tet_mesh","laminate_grade_assignment","laminate_material_binding","laminate_constrained_patch"}
@@ -26,6 +27,7 @@ class Workbench:
         self.history=[];self.history_index=0
         self.show_grid=tk.BooleanVar(value=True)
         self.field_mode=tk.StringVar(value="wire");self.cad_items=[]
+        self.axial=AxialWorkbench(self)
         self.install_menus()
         bar=ttk.Frame(root,padding=3);bar.pack(fill="x",padx=6,pady=5)
         for title,fn in (("打开",self.open),("另存",self.save),("计算",self.calculate),("撤销",lambda:self.command({"op":"undo"})),("重做",lambda:self.command({"op":"redo"})),("适配视图",self.fit),("节点编辑",self.open_nodes),("材料配方",self.open_recipes),("三层试样",self.load_laminate)):
@@ -102,7 +104,7 @@ class Workbench:
         ttk.Checkbutton(status,text="网格",variable=self.show_grid,command=self.redraw).pack(side="right")
         for label,plane in (("XY","XY"),("XZ","XZ"),("YZ","YZ")):
             ttk.Button(status,text=label,width=4,command=lambda p=plane:self.command({"op":"set_cplane","cplane":{"plane":p,"origin_mm":[0,0,0]}})).pack(side="right")
-        root.protocol("WM_DELETE_WINDOW",self.close)
+        root.protocol("WM_DELETE_WINDOW",self.request_close)
         self.calculate()
     def install_menus(self):
         """Rhino 8 风格菜单骨架，每项标注开源实现方案。
@@ -125,7 +127,7 @@ class Workbench:
                 ("导出 SOFA scene ✅",self._stub("biosoft_sofa 已生成 .scn")),
                 ("---",None),
                 ("打开三层试样 ✅",self.load_laminate),
-                ("退出",self.close),
+                ("退出",self.request_close),
             )),
             # ------- Edit / 编辑 -------
             ("编辑",(
@@ -240,6 +242,7 @@ class Workbench:
             ("仿真",(
                 ("计算当前工程 ✅",self.calculate),
                 ("三层内部基准 ✅",self.load_laminate),
+                ("FEBio 轴向试样（研究）",self.axial.start),
                 ("STEP 小位移有限元 ✅",self.step_fea),
                 ("SOFA 软体气腔（BRep→gmsh→SOFA）✅",self.softrobot),
                 ("SfePy 非线性基准 ✅",self.sfepy_benchmark),
@@ -731,7 +734,7 @@ class Workbench:
         self.entry.delete(0,"end");self.entry.insert(0,verb+" ");self.entry.focus_set()
         self.command_help()
     def command_help(self):
-        self.message("Line id 0,0,0 20,0,0 | Polyline id p1 p2 ... | Move id dx,dy,dz | Rotate id deg center | Scale id factor center | CPlane XY|XZ|YZ | Calculate | Undo | Redo")
+        self.message("Line id 0,0,0 20,0,0 | Polyline id p1 p2 ... | Move id dx,dy,dz | Rotate id deg center | Scale id factor center | CPlane XY|XZ|YZ | Calculate | FebioAxial [patch-id assignment-id] | Undo | Redo")
     def recall(self,step):
         self.history_index=max(0,min(len(self.history),self.history_index+step))
         self.entry.delete(0,"end")
@@ -799,6 +802,7 @@ class Workbench:
         self.history.append(s);self.history_index=len(self.history)
         try:
             if s.lower()=="calculate":self.calculate()
+            elif s.split()[0].lower()=="febioaxial":self.axial.start(s.split()[1:])
             elif s.lower() in ("undo","redo"):self.command({"op":s.lower()})
             elif s.startswith("{"):self.command(json.loads(s))
             else:self.command(command_from_text(s,self.scene.snapshot(),self.snap["point_mm"] if self.snap else None))
@@ -963,6 +967,11 @@ class Workbench:
                 c.create_text(8,h-8,anchor="sw",text=text,fill="#344555")
     def confirm(self):
         return self.scene.snapshot()==self.saved or messagebox.askyesno("Unsaved scene","Discard unsaved scene changes?")
+    def request_close(self):
+        if self.axial.pending:
+            self.message("FEBio 仍在运行，请等待完成后退出。")
+            return
+        self.close()
     def close(self):
         if self.confirm():self.root.destroy()
     def open(self):
