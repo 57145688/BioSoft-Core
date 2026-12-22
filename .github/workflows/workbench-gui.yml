@@ -7,6 +7,15 @@ on:
       - 'tools/node_draft_smoke.py'
       - 'tools/workbench_close_smoke.py'
       - 'tools/workbench_dock_smoke.py'
+      - 'tools/workbench_joint_smoke.py'
+      - 'tools/workbench_axial.py'
+      - 'tools/workbench_axial_smoke.py'
+      - 'biosoft_laminate_axial.py'
+      - 'biosoft_laminate_deck_job.py'
+      - 'biosoft_laminate_native.py'
+      - 'biosoft_laminate_febio.py'
+      - 'biosoft_scene.py'
+      - 'examples/laminate_febio_research.json'
       - 'tools/cad_workbench.py'
       - 'biosoft_graph_document.py'
       - 'biosoft_display_mesh.py'
@@ -30,6 +39,8 @@ jobs:
         run: xvfb-run -a -s "-screen 0 1440x960x24" /usr/bin/python3 tools/workbench_close_smoke.py
       - name: Verify dock transitions and actual close callback
         run: xvfb-run -a -s "-screen 0 1440x960x24" /usr/bin/python3 tools/workbench_dock_smoke.py
+      - name: Joint dock/exit/worker regression (synthetic completion, no solver)
+        run: xvfb-run -a -s "-screen 0 1440x960x24" /usr/bin/python3 tools/workbench_joint_smoke.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -52,3 +63,6 @@ jobs:
           python tools/node_draft_smoke.py
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python tools/workbench_dock_smoke.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python tools/workbench_joint_smoke.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

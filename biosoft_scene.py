@@ -58,6 +58,7 @@ class Scene:
                       "objects":{n["id"]:{"layer":"Default"} for n in graph["nodes"]}}
         self._doc=validate_scene(copy.deepcopy(document))
         self._undo=[];self._redo=[];self.selection=None
+        self.graph_revision=0
         self._values={};self._hashes={}
         self.stale=set(self._doc["objects"])
     def snapshot(self):return copy.deepcopy(self._doc)
@@ -77,6 +78,7 @@ class Scene:
     def _refresh_selection(self):
         if self.selection is not None and (self.selection not in self._doc["objects"] or not self.visible(self.selection)):self.selection=None
     def _invalidate(self,old,new):
+        if old["graph"]!=new["graph"]:self.graph_revision+=1
         a={n["id"]:n for n in old["graph"]["nodes"]};b={n["id"]:n for n in new["graph"]["nodes"]}
         dirty={k for k in b if a.get(k)!=b[k]}
         while True:

@@ -1,3 +1,4 @@
+import os
 import unittest
 import xml.etree.ElementTree as ET
 from copy import deepcopy
@@ -60,6 +61,64 @@ class LaminateFebioTests(unittest.TestCase):
         for text in bad:
             with self.assertRaises(ValueError):review_laminate_log(self.p,self.displacement_record()+text+"NORMAL TERMINATION\n",require_stress=True)
         with self.assertRaises(ValueError):review_laminate_log(self.p,self.displacement_record()+"NORMAL TERMINATION\n",require_stress=True)
+    def test_mixed_final_increments_are_rejected(self):
+        displacement=self.displacement_record()
+        stress=self.record("biosoft_stress",self.stress_rows())
+        cases=[
+            (displacement,stress.replace("Step = 10","Step = 9")),
+            (displacement.replace("Time = 1","Time = 0.999999992"),
+             stress.replace("Time = 1","Time = 1.000000008")),
+        ]
+        for d,s in cases:
+            for require_stress in (False,True):
+                with self.subTest(d=d.splitlines()[2:4],s=s.splitlines()[2:4],required=require_stress):
+                    with self.assertRaisesRegex(ValueError,"different final increments"):
+                        review_laminate_log(self.p,d+s+"NORMAL TERMINATION\n",require_stress=require_stress)
+
+    def test_final_increment_accepts_small_rounding(self):
+        displacement=self.displacement_record()
+        stress=self.record("biosoft_stress",self.stress_rows()).replace("Time = 1","Time = 1.000000008")
+        result=review_laminate_log(self.p,displacement+stress+"NORMAL TERMINATION\n",require_stress=True)
+        self.assertEqual(result["step"],result["stress_review"]["step"])
+        self.assertEqual(result["stress_review"]["comparison"]["status"],"PASS")
+
+    @unittest.skipUnless(os.name=="posix","POSIX executable test stub")
+    def test_cli_refuses_mixed_increment_outputs(self):
+        import json,shutil,subprocess,sys,tempfile
+        from pathlib import Path
+        root=Path(__file__).resolve().parents[1]
+        displacement=self.displacement_record()
+        stress=self.record("biosoft_stress",self.stress_rows())
+        with tempfile.TemporaryDirectory() as d:
+            base=Path(d)
+            stub=base/"test_solver"
+            shell=shutil.which("sh")
+            self.assertIsNotNone(shell)
+            stub.write_text("#!"+shell+"\n"
+                "while [ \"$#\" -gt 0 ]; do\n"
+                "  case \"$1\" in\n"
+                "    -o) shift; cat \"$(dirname \"$0\")/fixture.log\" > \"$1\" ;;\n"
+                "    -p) shift; printf 'test-only placeholder' > \"$1\" ;;\n"
+                "  esac\n"
+                "  shift\n"
+                "done\n")
+            stub.chmod(0o700)
+            for name,step,code,state in (
+                ("same","10",0,"DISPLACEMENT_STRESS_MATCH_REVIEW_REQUIRED"),
+                ("mixed","9",1,"REVIEW_NOT_CONFIRMED"),
+            ):
+                with self.subTest(name=name):
+                    (base/"fixture.log").write_text(displacement+stress.replace("Step = 10","Step = "+step)+"NORMAL TERMINATION\n")
+                    out=base/name
+                    proc=subprocess.run([sys.executable,str(root/"tools/febio_laminate_benchmark.py"),
+                        "--output",str(out),"--febio",str(stub)],capture_output=True,timeout=60)
+                    status=json.loads((out/"status.json").read_text())
+                    self.assertEqual(status["returncode"],0)  # Stub exits normally for both cases.
+                    self.assertEqual(proc.returncode,code,proc.stdout.decode())
+                    self.assertEqual(status["status"],state)
+                    self.assertEqual((out/"result_review.json").is_file(),code==0)
+                    if code:self.assertIn("different final increments",status["error"])
+
     def test_log_parser_fixture(self):
         # Synthetic parser fixture only: this is not a native solver transcript.
         rows="\n".join(",".join(map(str,[i,*v])) for i,v in enumerate(self.p["reference_displacements_mm"],1))
